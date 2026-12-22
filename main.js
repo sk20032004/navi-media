@@ -2201,7 +2201,7 @@ async function checkUpdate() {
       asset: exe ? { name: exe.name, size: exe.size || 0, url: exe.browser_download_url } : null
     };
     return { ok: true, reachable: true, current, latest: info,
-      hasUpdate: !!(version && exe && cmpVer(version, current) > 0), error: '' };
+      hasUpdate: !!(version && cmpVer(version, current) > 0), error: '' };
   } catch (e) {
     return { ok: false, reachable: false, current, hasUpdate: false, latest: null,
       error: String((e && e.message) || e) };
