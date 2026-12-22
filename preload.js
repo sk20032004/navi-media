@@ -36,6 +36,33 @@ contextBridge.exposeInMainWorld('api', {
   onAcrylic: (cb) => ipcRenderer.on('glass:acrylic', (e, ok) => cb(ok)),
   // 播放
   openPlayer: (filePath, playerPath) => ipcRenderer.invoke('player:open', filePath, playerPath),
+  // 独立播放器窗口
+  openPlayerWindow: (payload) => ipcRenderer.invoke('player:openWindow', payload),
+  playerWinMinimize: () => ipcRenderer.invoke('playerwin:minimize'),
+  playerWinMaximize: () => ipcRenderer.invoke('playerwin:maximize'),
+  playerWinClose: () => ipcRenderer.invoke('playerwin:close'),
+  playerWinFallbackSize: () => ipcRenderer.invoke('playerwin:fallbackSize'),
+  playerWinNormalSize: () => ipcRenderer.invoke('playerwin:normalSize'),
+  playerSetWatched: (payload) => ipcRenderer.invoke('player:setWatched', payload),
+  playerCaptureCommit: (payload) => ipcRenderer.invoke('player:captureCommit', payload),
+  onPlayerLoad: (cb) => ipcRenderer.on('player:load', (e, p) => cb(p)),
+  onPlayerMaxState: (cb) => ipcRenderer.on('player:max-state', (e, s) => cb(s)),
+  onPlayerCaptureAdded: (cb) => ipcRenderer.on('player:captureAdded', (e, p) => cb(p)),
+  onPlayerItemUpdated: (cb) => ipcRenderer.on('player:itemUpdated', (e, p) => cb(p)),
+  // FFmpeg 截图 / GIF
+  ffmpegStatus: (overridePath) => ipcRenderer.invoke('ffmpeg:status', overridePath),
+  ffmpegPick: () => ipcRenderer.invoke('ffmpeg:pick'),
+  ffmpegInstall: () => ipcRenderer.invoke('ffmpeg:install'),
+  ffmpegOpenDownloadPage: () => ipcRenderer.invoke('ffmpeg:openDownloadPage'),
+  mediaCapture: (payload) => ipcRenderer.invoke('media:capture', payload),
+  subtitleLoad: (videoPath) => ipcRenderer.invoke('subtitle:load', videoPath),
+  subtitlePick: () => ipcRenderer.invoke('subtitle:pick'),
+  // FFmpeg 实时转码流（非兼容格式内嵌播放）
+  streamStart: (payload) => ipcRenderer.invoke('stream:start', payload),
+  streamStop: () => ipcRenderer.invoke('stream:stop'),
+  streamStatus: () => ipcRenderer.invoke('stream:status'),
+  streamRecheck: () => ipcRenderer.invoke('stream:recheck'),
+  streamOpenDriverPage: () => ipcRenderer.invoke('stream:openDriverPage'),
   // 刮削
   scrapeSearch: (payload) => ipcRenderer.invoke('scrape:search', payload),
   scrapeApply: (payload) => ipcRenderer.invoke('scrape:apply', payload),
@@ -59,5 +86,15 @@ contextBridge.exposeInMainWorld('api', {
   setWallpaper: (payload) => ipcRenderer.invoke('wallpaper:set', payload),
   resetWallpaper: (payload) => ipcRenderer.invoke('wallpaper:reset', payload),
   // 推送
-  onUpdateItem: (cb) => ipcRenderer.on('item:update', (e, item) => cb(item))
+  onUpdateItem: (cb) => ipcRenderer.on('item:update', (e, item) => cb(item)),
+  // 自动更新（GitHub Releases）
+  appInfo: () => ipcRenderer.invoke('app:info'),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateDownload: (asset) => ipcRenderer.invoke('update:download', asset),
+  updateCancel: () => ipcRenderer.invoke('update:cancel'),
+  updateInstall: (filePath) => ipcRenderer.invoke('update:install', filePath),
+  updateOpenRepo: () => ipcRenderer.invoke('update:openRepo'),
+  updateOpenReleases: () => ipcRenderer.invoke('update:openReleases'),
+  onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (e, info) => cb(info)),
+  onUpdateProgress: (cb) => ipcRenderer.on('update:progress', (e, p) => cb(p))
 });

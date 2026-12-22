@@ -8,6 +8,8 @@ let state = {
   settings: { theme: 'light', language: 'zh', playerPath: '', categories: [], dirs: [], scrape: { autoScrape: true, baseUrl: 'https://www.javbus.com' } },
   filter: 'home',
   search: '',
+  // 「全部视频」筛选栏条件（只在该视图生效）
+  filters: { fav: 'all', watched: 'all', image: 'all', category: 'all', tag: 'all', sort: 'import' },
   currentItem: null,
   page: 1,          // 卡片墙当前页
   pageSize: 0,      // 每页数量（按窗口自适应计算）
@@ -24,14 +26,22 @@ const I18N = {
     trash: '回收站', categories: '分类', addCategory: '添加分类', catPh: '分类名称，回车确认',
     scanAll: '⟳ 扫描全部目录', preparing: '准备中...', prevPage: '‹ 上一页', nextPage: '下一页 ›',
     ctxPlay: '播放', ctxScrape: '刮削信息', ctxEdit: '编辑信息', ctxFav: '加入收藏', ctxUnfav: '取消收藏',
-    ctxReveal: '打开文件位置',
-    mem: '内存',
+    ctxSeen: '标记已看', ctxUnseen: '标记未看', ctxReveal: '打开文件位置',
+    recentlyAdded: '最近添加', mem: '内存',
     ctxDelete: '删除影片（移到回收站）', ovHint: '右键更多', settingsTitle: '设置', save: '保存',
-    secGeneral: '通用', secTheme: '主题', secHero: '轮播', secScrape: '刮削', secNetwork: '网络',
+    filterFav: '收藏评分', filterWatched: '浏览状态', filterImage: '图片', filterCategory: '分类',
+    filterTag: '标签', filterSort: '排序', filterReset: '重置筛选',
+    fltAllFav: '全部评分', fltFavOnly: '已收藏', fltUnfav: '未收藏', fltGe45: '≥ 4.5 分',
+    fltGe4: '≥ 4 分', fltGe3: '≥ 3 分', fltUnrated: '未评分',
+    fltAllStatus: '全部状态', fltSeen: '已看', fltUnseen: '未看',
+    fltAllImages: '全部图片', fltHasCover: '有封面', fltHasShots: '有截图', fltNoImages: '无图片',
+    fltAllCats: '全部分类', fltNoCat: '未分类', fltAllTags: '全部标签', fltNoTags: '无标签',
+    fltImport: '导入时间', fltDate: '发行日期', fltName: '番号/名称', fltRating: '评分高低', fltRandom: '随机',
+    secGeneral: '通用', secTheme: '主题', secHero: '轮播', secScrape: '刮削', secFfmpeg: '解码', secNetwork: '网络',
     secPrivacy: '隐私', secAbout: '关于',
     lockTitle: '我的影音库已锁定', lockSub: '请输入启动密码继续使用', lockPh: '启动密码', unlock: '解 锁',
     langLabel: '界面语言', langDesc: '切换界面显示语言（中文 / English），改动后点击左下角「保存」生效。',
-    gPlayer: '外部播放器', gPlayerDesc: '留空则使用系统默认播放器打开视频。可指定 mpv / PotPlayer 等主程序路径。',
+    gPlayer: '外部播放器', gPlayerDesc: '留空则使用内置播放器。指定 mpv / PotPlayer 等主程序后，所有视频都由它打开，内置播放器的截图、GIF、字幕与上下集功能将不再提供。',
     gPlayerPh: '例如 D:\\mpv\\mpv.exe', gBrowse: '浏览', gClear: '清空',
     gDataDir: '数据目录', gDataDirDesc: '库记录、设置与封面缓存均存放在此目录，零侵入，不修改你的视频文件。', gOpen: '打开'
   },
@@ -41,14 +51,22 @@ const I18N = {
     trash: 'Trash', categories: 'Categories', addCategory: 'Add Category', catPh: 'Category name, Enter to confirm',
     scanAll: '⟳ Scan All Folders', preparing: 'Preparing...', prevPage: '‹ Prev', nextPage: 'Next ›',
     ctxPlay: 'Play', ctxScrape: 'Scrape Info', ctxEdit: 'Edit Info', ctxFav: 'Add to Favorites', ctxUnfav: 'Remove Favorite',
-    ctxReveal: 'Show in Folder',
-    mem: 'Memory',
+    ctxSeen: 'Mark as watched', ctxUnseen: 'Mark as unwatched', ctxReveal: 'Show in Folder',
+    recentlyAdded: 'Recently added', mem: 'Memory',
     ctxDelete: 'Delete (move to trash)', ovHint: 'Right-click for more', settingsTitle: 'Settings', save: 'Save',
-    secGeneral: 'General', secTheme: 'Theme', secHero: 'Carousel', secScrape: 'Scraper', secNetwork: 'Network',
+    filterFav: 'Fav / Rating', filterWatched: 'Viewed', filterImage: 'Images', filterCategory: 'Category',
+    filterTag: 'Tag', filterSort: 'Sort', filterReset: 'Reset filters',
+    fltAllFav: 'All ratings', fltFavOnly: 'Favorites', fltUnfav: 'Not favorite', fltGe45: '≥ 4.5',
+    fltGe4: '≥ 4', fltGe3: '≥ 3', fltUnrated: 'Unrated',
+    fltAllStatus: 'Any status', fltSeen: 'Watched', fltUnseen: 'Unwatched',
+    fltAllImages: 'Any images', fltHasCover: 'Has cover', fltHasShots: 'Has screenshots', fltNoImages: 'No images',
+    fltAllCats: 'All categories', fltNoCat: 'Uncategorized', fltAllTags: 'All tags', fltNoTags: 'No tags',
+    fltImport: 'Import time', fltDate: 'Release date', fltName: 'Code / Name', fltRating: 'Rating (high→low)', fltRandom: 'Random',
+    secGeneral: 'General', secTheme: 'Theme', secHero: 'Carousel', secScrape: 'Scraper', secFfmpeg: 'Decoding', secNetwork: 'Network',
     secPrivacy: 'Privacy', secAbout: 'About',
     lockTitle: 'Library Locked', lockSub: 'Enter your password to continue', lockPh: 'Password', unlock: 'Unlock',
     langLabel: 'Language', langDesc: 'Switch the interface language (中文 / English). Click "Save" to apply permanently.',
-    gPlayer: 'External Player', gPlayerDesc: 'Leave empty to use the system default player, or set a path like mpv / PotPlayer.',
+    gPlayer: 'External Player', gPlayerDesc: 'Leave empty for the built-in player. Setting mpv / PotPlayer etc. opens all videos in it; capture, GIF, subtitles and episode navigation are then unavailable.',
     gPlayerPh: 'e.g. D:\\mpv\\mpv.exe', gBrowse: 'Browse', gClear: 'Clear',
     gDataDir: 'Data Directory', gDataDirDesc: 'Library records, settings and cover cache are stored here. Non-destructive to your video files.', gOpen: 'Open'
   }
@@ -63,6 +81,7 @@ function applyLanguage(lang) {
   document.documentElement.lang = state.settings.language === 'en' ? 'en' : 'zh-CN';
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  renderFilterBar();
   renderSettingsNav();
   if (!$('#settingsModal').classList.contains('hidden')) renderSettingsSection();
   renderGrid();
@@ -71,6 +90,7 @@ function applyLanguage(lang) {
 
 // ---------- 初始化 ----------
 (async function init() {
+  try { appInfo = await api.appInfo(); } catch {}
   const lib = await api.loadLibrary();
   state.items = lib.items || [];
   state.trash = lib.trash || [];
@@ -124,6 +144,26 @@ api.onLibraryChanged(async () => {
     state.settings = lib.settings || state.settings;
     renderAll();
   } catch {}
+});
+
+// 独立播放器窗口：截图/GIF 已由主进程落库，这里刷新内存中的库与详情/网格
+if (api.onPlayerCaptureAdded) api.onPlayerCaptureAdded(async (info) => {
+  try {
+    const lib = await api.loadLibrary();
+    state.items = lib.items || [];
+    const updated = state.items.find(i => i.path === info.path);
+    if (state.currentItem && state.currentItem.path === info.path && updated) {
+      state.currentItem = updated;
+      if (!$('#detailModal').classList.contains('hidden')) detailGalleryBuild(updated);
+    }
+    renderGrid();
+  } catch {}
+});
+
+// 独立播放器窗口：切集时标记已看，同步内存状态
+if (api.onPlayerItemUpdated) api.onPlayerItemUpdated((info) => {
+  const it = state.items.find(i => i.path === info.path);
+  if (it) { it.watched = !!info.watched; renderGrid(); }
 });
 
 // ---------- 主题 ----------
@@ -214,6 +254,8 @@ function initLockScreen() {
 $('#winMin').onclick = () => api.minimize();
 $('#winMax').onclick = () => api.maximize();
 $('#winClose').onclick = () => api.close();
+// 点击顶部标题栏左侧品牌区：最大化 / 还原（drag 区收不到 click，这里单独绑定）
+if ($('#tbBrand')) $('#tbBrand').onclick = () => api.maximize();
 
 // ---------- 事件 ----------
 // ---------- 封面预览（完整显示 + 滚轮缩放，顶层定义供 bindEvents/openDetail 共用） ----------
@@ -298,8 +340,14 @@ function bindEvents() {  $('#searchInput').addEventListener('input', (e) => { st
     toast(`扫描完成：新增 ${r.added} 个${r.failed.length ? `，${r.failed.length} 个目录无法访问` : ''}`);
   };
   // 轮播切换
-  $('#heroPrev').onclick = (e) => { e.stopPropagation(); heroGo(hero.idx - 1); };
-  $('#heroNext').onclick = (e) => { e.stopPropagation(); heroGo(hero.idx + 1); };
+  $('#heroPrev').onclick = (e) => { e.stopPropagation(); heroGo(-1); };
+  $('#heroNext').onclick = (e) => { e.stopPropagation(); heroGo(1); };
+  // 窗口尺寸跨档时重排轮播元素位置
+  window.addEventListener('resize', () => {
+    if (!hero.els.length) return;
+    const key = heroSizeKey();
+    if (key !== hero.sizeKey) { heroSetupOffset(); heroAfterEffect(); }
+  });
   // 分页
   $('#pgPrev').onclick = () => { if (state.page > 1) { state.page--; renderGrid(); scrollGridTop(); } };
   $('#pgNext').onclick = () => { state.page++; renderGrid(); scrollGridTop(); };
@@ -333,11 +381,122 @@ function bindEvents() {  $('#searchInput').addEventListener('input', (e) => { st
     if (e.target === m) m.classList.add('hidden');
   }));
 
+  // 内嵌播放器控制
+  $('#playerClose').onclick = closePlayer;
+  $('#pfClose').onclick = closePlayer;
+  // 类 Windows 标题栏：最小化 / 最大化（作用于主窗口）
+  if ($('#playerMin')) $('#playerMin').onclick = () => api.minimize();
+  if ($('#playerMax')) $('#playerMax').onclick = () => api.maximize();
+  const v = $('#playerVideo');
+  const togglePlay = () => { if (v.paused) v.play().catch(() => {}); else v.pause(); };
+  $('#playerToggle').onclick = togglePlay;
+  v.addEventListener('play', () => { $('#playerToggle').textContent = '❚❚'; });
+  v.addEventListener('pause', () => { $('#playerToggle').textContent = '▶'; });
+  v.addEventListener('loadedmetadata', () => { $('#playerLoading').classList.add('hidden'); updatePlayerTime(); });
+  v.addEventListener('error', () => {
+    $('#playerLoading').classList.add('hidden');
+    // 浏览器解码失败（HEVC/MKV 等）→ 自动切到外部播放器兜底
+    if (playerCtx.item && playerCtx.inline) {
+      const it = playerCtx.item;
+      playerCtx.inline = false;
+      openPlayerFallback(it);
+      api.openPlayer(it.path, state.settings.playerPath);
+      $('#pfHint').textContent = '浏览器无法解码这个视频，已自动改用外部播放器并切到时间点模式。';
+    }
+  });
+  v.addEventListener('timeupdate', () => {
+    const d = v.duration || 0;
+    $('#playerSeek').value = d ? (v.currentTime / d * 100) : 0;
+    updatePlayerTime();
+    renderSubtitle(v.currentTime);
+  });
+  $('#playerSeek').addEventListener('input', (e) => {
+    const d = v.duration || 0;
+    if (d) v.currentTime = (Number(e.target.value) / 100) * d;
+  });
+  $('#playerBack5').onclick = () => { v.currentTime = Math.max(0, v.currentTime - 5); };
+  $('#playerFwd5').onclick = () => { v.currentTime = Math.min(v.duration || 0, v.currentTime + 5); };
+  $('#playerVol').addEventListener('input', (e) => { v.volume = Number(e.target.value); v.muted = v.volume === 0; $('#playerMute').textContent = v.muted || v.volume === 0 ? '🔇' : '🔊'; });
+  $('#playerMute').onclick = () => { v.muted = !v.muted; $('#playerMute').textContent = v.muted ? '🔇' : '🔊'; };
+  // 字幕开关
+  $('#playerSub').onclick = () => {
+    playerCtx.subOn = !playerCtx.subOn;
+    $('#playerSub').classList.toggle('on', playerCtx.subOn);
+    $('#playerSub').title = (playerCtx.subOn ? '隐藏' : '显示') + '字幕（S）';
+    playerToast(playerCtx.subOn ? '字幕已开启' : '字幕已关闭', 1400);
+    renderSubtitle(v.currentTime);
+  };
+  // 上一集 / 下一集
+  $('#playerPrev').onclick = () => gotoEpisode(-1);
+  $('#playerNext').onclick = () => gotoEpisode(1);
+  $('#playerFull').onclick = () => {
+    const st = $('#playerStage');
+    if (!document.fullscreenElement) st.requestFullscreen?.(); else document.exitFullscreen?.();
+  };
+  // 点击视频区域播放/暂停（避开控制栏）
+  v.addEventListener('click', togglePlay);
+  // 截图 / GIF
+  $('#playerShot').onclick = () => doCapture('shot', 0);
+  $('#playerGif').onclick = (e) => { e.stopPropagation(); $('#playerGifMenu').classList.toggle('hidden'); };
+  $$('#playerGifMenu .pgm-item').forEach(b => b.onclick = () => {
+    $('#playerGifMenu').classList.add('hidden');
+    doCapture('gif', Number(b.dataset.dur));
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.player-gif')) $('#playerGifMenu').classList.add('hidden');
+  });
+  // 兜底面板
+  $('#pfShot').onclick = () => doCapture('shot', 0);
+  $('#pfGif').onclick = () => doCapture('gif', Number($('#pfDur').value));
+  // 键盘：空格播放/暂停、左右方向键快退/快进、Esc 关闭
+  document.addEventListener('keydown', (e) => {
+    if ($('#playerOverlay').classList.contains('hidden')) return;
+    if (!$('#playerStage').offsetParent) return; // 兜底面板时不处理播放键
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    else if (e.code === 'ArrowLeft') { e.preventDefault(); v.currentTime = Math.max(0, v.currentTime - 5); }
+    else if (e.code === 'ArrowRight') { e.preventDefault(); v.currentTime = Math.min(v.duration || 0, v.currentTime + 5); }
+    else if (e.code === 'KeyS') { e.preventDefault(); $('#playerSub').click(); }
+    else if (e.code === 'PageUp') { e.preventDefault(); gotoEpisode(-1); }
+    else if (e.code === 'PageDown') { e.preventDefault(); gotoEpisode(1); }
+    else if (e.code === 'Escape') { closePlayer(); }
+  });
+
   // 详情
   $('#btnSaveItem').onclick = saveDetail;
-  $('#btnPlay').onclick = () => {
-    const it = state.currentItem;
-    if (it) api.openPlayer(it.path, state.settings.playerPath);
+  $('#btnPlay').onclick = () => playItem(state.currentItem);
+  // 图库轮播 / 翻页 / 编辑切换
+  $('#dGalPrev').onclick = (e) => { e.stopPropagation(); detailGalleryGo(-1); };
+  $('#dGalNext').onclick = (e) => { e.stopPropagation(); detailGalleryGo(1); };
+  $('#dTabAll').onclick = () => { dGallery.tab = 'all'; detailGalleryApplyTab(); };
+  $('#dTabCover').onclick = () => { dGallery.tab = 'cover'; detailGalleryApplyTab(); };
+  $('#dTabShots').onclick = () => { dGallery.tab = 'shots'; detailGalleryApplyTab(); };
+  // 详情图集：鼠标滚轮切换图片（大图与缩略图高亮同步）；覆盖大图与缩略图条
+  (() => {
+    const zone = document.querySelector('.detail2-left');
+    if (!zone) return;
+    let acc = 0, last = 0;
+    zone.addEventListener('wheel', (e) => {
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!d) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - last > 180) acc = 0;   // 停顿后重新累计，避免一次滚动连跳多张
+      last = now;
+      acc += d;
+      if (Math.abs(acc) >= 40) {
+        detailGalleryGo(acc > 0 ? 1 : -1);
+        acc = 0; last = 0;
+      }
+    }, { passive: false });
+  })();
+  $('#dBack').onclick = () => hideModal('detailModal');
+  $('#dPrevItem').onclick = () => detailStep(-1);
+  $('#dNextItem').onclick = () => detailStep(1);
+  $('#dEditToggle').onclick = () => detailSetEdit($('#dEditPanel').classList.contains('hidden'));
+  $('#dSource').onclick = (e) => {
+    if (e.target.id === 'dSourceLink' && state.currentItem && state.currentItem.detailUrl) {
+      api.openInShell(state.currentItem.detailUrl);
+    }
   };
   $('#btnOpenDir').onclick = () => {
     const it = state.currentItem;
@@ -366,7 +525,8 @@ function bindEvents() {  $('#searchInput').addEventListener('input', (e) => { st
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !lb.classList.contains('hidden')) closeCoverPreview();
   });
-  $('#dCover').onclick = () => openCoverPreview($('#dCover').getAttribute('src'));
+  // 点击详情大图：不再打开旧的放大预览，直接进入编辑界面
+  $('#dCover').onclick = () => detailSetEdit(true);
 
   // 截图画廊：左右切换 / 大图点击放大 / 键盘 ←→ 与 Esc（Esc 在大图预览打开时只关预览）
   $('#shotsPrev').onclick = () => shotsGo(shots.idx - 1);
@@ -429,6 +589,7 @@ function resetPage() { state.page = 1; }
 function renderCounts() {
   $('#countAll').textContent = state.items.length;
   $('#countFav').textContent = state.items.filter(i => i.favorite).length;
+  $('#countRecent').textContent = state.items.length;   // 「最近添加」侧栏入口，内容为全部影片按导入时间倒序
   $('#countFailed').textContent = state.items.filter(i => i.status === 'failed').length;
   $('#countTrash').textContent = (state.trash || []).length;
 }
@@ -466,6 +627,7 @@ function renderCategories() {
     };
     list.appendChild(div);
   }
+  renderFilterBar();
 }
 
 // 搜索命中：返回该条目命中的字段描述数组（用于结果提示与卡片标注）
@@ -492,6 +654,70 @@ function matchItem(it, q) {
   return hits;
 }
 
+// ---------- 「全部视频」筛选栏 ----------
+// 复用设置页的主题化下拉框；选项随语言/分类/标签变化重建，选中条件存在 state.filters 里。
+function renderFilterBar() {
+  const f = state.filters;
+  const changed = () => { resetPage(); renderGrid(); };
+  themeSelect('fltFav', [
+    { value: 'all', label: t('fltAllFav') },
+    { value: 'fav', label: t('fltFavOnly') },
+    { value: 'unfav', label: t('fltUnfav') },
+    { value: 'ge45', label: t('fltGe45') },
+    { value: 'ge4', label: t('fltGe4') },
+    { value: 'ge3', label: t('fltGe3') },
+    { value: 'unrated', label: t('fltUnrated') }
+  ], f.fav, v => { f.fav = v; changed(); });
+  themeSelect('fltWatched', [
+    { value: 'all', label: t('fltAllStatus') },
+    { value: 'unseen', label: t('fltUnseen') },
+    { value: 'seen', label: t('fltSeen') }
+  ], f.watched, v => { f.watched = v; changed(); });
+  themeSelect('fltImage', [
+    { value: 'all', label: t('fltAllImages') },
+    { value: 'cover', label: t('fltHasCover') },
+    { value: 'shots', label: t('fltHasShots') },
+    { value: 'none', label: t('fltNoImages') }
+  ], f.image, v => { f.image = v; changed(); });
+  const cats = [...new Set([
+    ...(state.settings.categories || []),
+    ...state.items.map(i => i.category).filter(Boolean)
+  ])].sort((a, b) => String(a).localeCompare(String(b), 'zh-Hans-CN'));
+  themeSelect('fltCategory', [
+    { value: 'all', label: t('fltAllCats') },
+    { value: '__none', label: t('fltNoCat') },
+    ...cats.map(c => ({ value: c, label: c }))
+  ], f.category, v => { f.category = v; changed(); });
+  const tags = [...new Set(state.items.flatMap(i => i.tags || []))]
+    .sort((a, b) => String(a).localeCompare(String(b), 'zh-Hans-CN'));
+  themeSelect('fltTag', [
+    { value: 'all', label: t('fltAllTags') },
+    { value: '__none', label: t('fltNoTags') },
+    ...tags.map(x => ({ value: x, label: x }))
+  ], f.tag, v => { f.tag = v; changed(); });
+  themeSelect('fltSort', [
+    { value: 'import', label: t('fltImport') },
+    { value: 'date', label: t('fltDate') },
+    { value: 'name', label: t('fltName') },
+    { value: 'rating', label: t('fltRating') },
+    { value: 'random', label: t('fltRandom') }
+  ], f.sort, v => { f.sort = v; changed(); });
+  const reset = $('#btnResetFilters');
+  if (reset) reset.onclick = () => {
+    Object.assign(f, { fav: 'all', watched: 'all', image: 'all', category: 'all', tag: 'all', sort: 'import' });
+    renderFilterBar();
+    changed();
+  };
+}
+
+function syncFilterBar(count) {
+  const bar = $('#filterBar');
+  if (!bar) return;
+  bar.classList.toggle('hidden', state.filter !== 'all');
+  const c = $('#filterCount');
+  if (c) c.textContent = state.settings.language === 'en' ? `${count} items` : `共 ${count} 个视频`;
+}
+
 function filteredItems() {
   // 回收站视图：渲染回收站快照（条目带 _trashedAt），不走搜索
   if (state.filter === 'trash') {
@@ -504,6 +730,24 @@ function filteredItems() {
   else if (state.filter.startsWith('cat:')) {
     const c = state.filter.slice(4);
     arr = arr.filter(i => i.category === c);
+  }
+  // 筛选栏只在「全部视频」视图生效，不影响首页/收藏/分类等页面
+  if (state.filter === 'all') {
+    const f = state.filters;
+    const ratingMin = { ge45: 4.5, ge4: 4, ge3: 3 }[f.fav];
+    if (f.fav === 'fav') arr = arr.filter(i => i.favorite);
+    else if (f.fav === 'unfav') arr = arr.filter(i => !i.favorite);
+    else if (ratingMin) arr = arr.filter(i => Number(i.rating) >= ratingMin);
+    else if (f.fav === 'unrated') arr = arr.filter(i => !Number(i.rating));
+    if (f.watched === 'seen') arr = arr.filter(i => i.watched === true);
+    else if (f.watched === 'unseen') arr = arr.filter(i => !i.watched);
+    if (f.image === 'cover') arr = arr.filter(i => !!i.cover);
+    else if (f.image === 'shots') arr = arr.filter(i => (i.previews || []).length > 0);
+    else if (f.image === 'none') arr = arr.filter(i => !i.cover && !(i.previews || []).length);
+    if (f.category === '__none') arr = arr.filter(i => !i.category);
+    else if (f.category !== 'all') arr = arr.filter(i => i.category === f.category);
+    if (f.tag === '__none') arr = arr.filter(i => !(i.tags || []).length);
+    else if (f.tag !== 'all') arr = arr.filter(i => (i.tags || []).includes(f.tag));
   }
   state._hits = new Map();
   if (state.search) {
@@ -527,12 +771,22 @@ function librarySortMode() {
 
 function sortViewItems(arr) {
   if (state.filter === 'trash') return arr;           // 回收站保持入箱顺序
-  const mode = state.filter === 'home' ? 'random' : librarySortMode();
+  const mode = state.filter === 'home' ? 'random'
+    : state.filter === 'recent' ? 'newest'   // 左侧「最近添加」固定按文件导入时间从新到旧
+    : state.filter === 'all' ? state.filters.sort : librarySortMode();
   if (mode === 'name') {
     return [...arr].sort((a, b) => String(a.code || a.title || a.name || '')
       .localeCompare(String(b.code || b.title || b.name || ''), 'zh-Hans-CN', { numeric: true }));
   }
-  if (mode === 'newest') {
+  if (mode === 'date') {
+    return [...arr].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))
+      || String(a.name || '').localeCompare(String(b.name || '')));
+  }
+  if (mode === 'rating') {
+    return [...arr].sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0)
+      || String(a.name || '').localeCompare(String(b.name || '')));
+  }
+  if (mode === 'newest' || mode === 'import') {
     // 文件时间新→旧；没有 mtime 的退回发行日期，再退回文件名保持稳定
     return [...arr].sort((a, b) => (Number(b.mtime) || 0) - (Number(a.mtime) || 0)
       || String(b.date || '').localeCompare(String(a.date || ''))
@@ -552,8 +806,21 @@ function sortViewItems(arr) {
   return state._shuffle || arr;
 }
 
-// ---------- 轮播展示墙（群晖 Video 风格） ----------
-const hero = { timer: null, idx: 0, list: [], perView: 1 };
+// ---------- 首页轮播：复刻群晖 Video Station RotateDataView ----------
+// 群晖常量：展开 754(海报226+剧照528)，折叠 60，间距 2；large 模式 1200/96
+const HERO_SIZES = {
+  normal: { expand: 754, collapse: 60, gap: 2 },
+  large:  { expand: 1200, collapse: 96, gap: 2 },
+  narrow: { expand: 592, collapse: 48, gap: 2 }
+};
+function heroSizeKey() {
+  const w = window.innerWidth;
+  return w >= 1400 ? 'large' : (w <= 860 ? 'narrow' : 'normal');
+}
+const hero = {
+  timer: null, animTimer: null, cursor: 0, list: [], els: [],
+  wExpand: 756, wCollapse: 62, shift: 32, sizeKey: ''
+};
 
 function heroItems(arr) {
   // 轮播逻辑来自设置：mode = random（随机）| favorite（收藏），count = 数量（1-20，默认 5）
@@ -588,13 +855,48 @@ function fmtDuration(min) {
   return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
 }
 
+function heroSetupOffset() {
+  const s = HERO_SIZES[heroSizeKey()];
+  hero.wExpand = s.expand + s.gap;
+  hero.wCollapse = s.collapse + s.gap;
+  hero.shift = s.collapse / 2 + s.gap;
+  hero.sizeKey = heroSizeKey();
+}
+
+// 单个轮播单元：竖版海报 + 半透明剧照 + 底部信息栏（与群晖 RotateElement 一致）
+function heroItemHtml(it) {
+  const year = (it.date || '').slice(0, 4);
+  const dur = it.duration ? fmtDuration(it.duration) : '';
+  const title = escapeHtml((it.title || it.name || '') + (year ? `（${year}）` : ''));
+  const syn = escapeHtml((it.synopsis || '').slice(0, 62));
+  const chips = [];
+  if (it.code) chips.push(`<span class="hero-hd-tag">${escapeHtml(it.code)}</span>`);
+  if (dur) chips.push(`<span class="hero-hd-dur">${dur}</span>`);
+  (it.actresses || []).slice(0, 2).forEach(a => chips.push(`<span class="hero-hd-tag">${escapeHtml(a)}</span>`));
+  return `
+    <div class="hero-poster"></div>
+    <div class="hero-backdrop">
+      <div class="hero-bgblur"></div>
+      <div class="hero-bgimg"></div>
+      <div class="hero-bggrad"></div>
+      <div class="hero-detail">
+        <div class="hero-hd-title" title="${title}">${title}</div>
+        ${syn ? `<div class="hero-hd-tagline">${syn}</div>` : ''}
+        <div class="hero-hd-bar"><span class="hero-hd-stars">${starHtml(it.rating || 0)}</span>${chips.join('')}</div>
+      </div>
+    </div>`;
+}
+
+function cssUrl(u) { return String(u || '').replace(/["'\\()]/g, ''); }
+
 function renderHero() {
+  // 首页横排与轮播同进同退：切到别的视图或搜索时一并隐藏
+  renderHeroStrips();
   const wrap = $('#hero');
   const track = $('#heroTrack');
-  const dots = $('#heroDots');
-  if (!wrap) return;
-  // 轮播横幅只在「首页」视图展示；其他视图（全部视频/收藏/分类…）只显示列表
-  if (state.filter !== 'home') {
+  if (!wrap || !track) return;
+  // 轮播横幅只在「首页」视图展示（搜索时让位给结果网格）
+  if (state.filter !== 'home' || state.search) {
     wrap.classList.add('hidden');
     stopHeroTimer();
     return;
@@ -607,73 +909,230 @@ function renderHero() {
     return;
   }
   wrap.classList.remove('hidden');
-  if (hero.idx >= list.length) hero.idx = 0;
+  clearTimeout(hero.animTimer);
+  stopHeroTimer();
+  heroSetupOffset();
+  hero.cursor = 0;
   track.innerHTML = '';
-  list.forEach((it, i) => {
-    const slide = document.createElement('div');
-    slide.className = 'hero-slide';
-    // 背景用剧照（第一张预览图），没有则退化为海报；左侧竖版海报悬浮，右下角信息区
-    const bg = (it.previews && it.previews[0]) || it.cover;
-    const year = (it.date || '').slice(0, 4);
-    const dur = it.duration ? fmtDuration(it.duration) : '';
-    slide.innerHTML = `
-      <img class="hero-bg" src="${escapeHtml(bg)}" alt="" draggable="false">
-      <div class="hero-mask"></div>
-      <img class="hero-poster" src="${escapeHtml(it.cover)}" alt="" draggable="false">
-      <div class="hero-info">
-        <div class="hero-title">${escapeHtml((it.title || it.name || '') + (year ? `（${year}）` : ''))}</div>
-        <div class="hero-syn">${escapeHtml((it.synopsis || '').slice(0, 110))}</div>
-        <div class="hero-stars">${starHtml(it.rating || 0)}</div>
-        <div class="hero-meta">
-          ${it.code ? `<span class="hero-tag code">${escapeHtml(it.code)}</span>` : ''}
-          ${(it.actresses || []).slice(0, 3).map(a => `<span class="hero-tag">${escapeHtml(a)}</span>`).join('')}
-          ${(it.tags || []).slice(0, 4).map(t => `<span class="hero-tag dim">${escapeHtml(t)}</span>`).join('')}
-          <button class="btn primary hero-play" type="button">▶ 播放</button>
-        </div>
-      </div>
-      <div class="hero-corner">
-        ${year ? `<span class="hero-tag dim">${year}</span>` : ''}
-        ${dur ? `<span class="hero-tag dim">${dur}</span>` : ''}
-      </div>`;
-    slide.onclick = (e) => {
-      if (e.target.classList.contains('hero-play')) api.openPlayer(it.path, state.settings.playerPath);
-      else openDetail(it);
-    };
-    track.appendChild(slide);
-  });
-  dots.innerHTML = '';
-  list.forEach((_, i) => {
-    const d = document.createElement('span');
-    d.className = 'hero-dot' + (i === hero.idx ? ' active' : '');
-    d.onclick = (e) => { e.stopPropagation(); heroGo(i); };
-    dots.appendChild(d);
-  });
-  heroApply();
+  hero.els = [];
+  // 群晖做法：影片列表复制两遍，位置循环时视觉无缝
+  for (let pass = 0; pass < 2; pass++) {
+    list.forEach((it, i) => {
+      const el = document.createElement('div');
+      el.className = 'hero-item collapse';
+      el.innerHTML = heroItemHtml(it);
+      const poster = el.querySelector('.hero-poster');
+      const bg = el.querySelector('.hero-bgimg');
+      const blur = el.querySelector('.hero-bgblur');
+      // 展开项整块显示横版封面：contain 等比完整显示（大图缩小、小图放大），
+      // 背景层用同图模糊铺底填补两侧留白，避免死黑边。
+      if (it.cover) {
+        const url = `url("${cssUrl(it.cover)}")`;
+        poster.style.backgroundImage = url;
+        bg.style.backgroundImage = url;
+        blur.style.backgroundImage = url;
+      }
+      el.onclick = (e) => {
+        if (hero.els[hero.cursor] === el) playItem(it);
+        else { heroSelect(hero.els.indexOf(el)); heroRestartTimer(); }
+      };
+      track.appendChild(el);
+      hero.els.push(el);
+    });
+  }
+  updateHeroCounter();
+  heroAfterEffect();
   startHeroTimer();
-  // 鼠标悬停暂停自动轮播，移开恢复（Video Station 行为）
+  // 群晖行为：鼠标悬停暂停，移开恢复
   wrap.onmouseenter = stopHeroTimer;
   wrap.onmouseleave = () => startHeroTimer();
 }
 
-function heroApply() {
-  const track = $('#heroTrack');
-  if (track) track.style.transform = `translateX(${-hero.idx * 100}%)`;
-  $$('#heroDots .hero-dot').forEach((d, i) => d.classList.toggle('active', i === hero.idx));
+// 群晖 afterEffect：按相对游标位置排布，当前项展开、左右折叠项依次排列
+// 群晖 afterEffect：移除过渡后瞬间归位，环绕元素不会带有动画地横穿轨道
+function heroAfterEffect() {
+  const N = hero.els.length;
+  if (!N) return;
+  hero.els.forEach((el, idx) => {
+    el.classList.remove('transition');
+    let o = idx - hero.cursor;
+    if (o < -2) o += N;
+    else if (o > N - 3) o -= N;
+    el.style.zIndex = String(o + 3);
+    // 关键：按位置同步展开/折叠状态。展开项移除 collapse 让海报展开到 226px，
+    // 整体宽 754px 才能紧贴右侧折叠项；否则右侧空出深灰底（黑条）。
+    if (o === 0) {
+      el.classList.remove('mask');
+      el.classList.remove('collapse');
+      el.style.left = hero.shift + 'px';
+    } else if (o === -1 || o === -2) {
+      el.classList.add('mask');
+      el.classList.add('collapse');
+      el.style.left = (o * hero.wCollapse + hero.shift) + 'px';
+    } else {
+      el.classList.add('mask');
+      el.classList.add('collapse');
+      el.style.left = (hero.wExpand + (o - 1) * hero.wCollapse + hero.shift) + 'px';
+    }
+  });
 }
 
-function heroGo(i) {
-  if (!hero.list.length) return;
-  hero.idx = (i + hero.list.length) % hero.list.length;
-  heroApply();
-  startHeroTimer();
+// 群晖 beforeEffect：带过渡的「预位移」。先把元素推到动画起点，
+// 让新项滑入中间、旧项滑向左侧；环绕元素留在屏幕外，避免黑条横穿。
+function heroBeforeEffect(oldCursor) {
+  const pos = hero.els.map(el => parseFloat(el.style.left) || 0);
+  const e = pos[hero.cursor];
+  const i = pos[oldCursor];
+  hero.els.forEach((el, idx) => {
+    el.classList.remove('mask');
+    el.classList.add('transition');
+    if (idx !== hero.cursor) el.classList.add('mask');
+  });
+  if (e > 0) {
+    // 点右侧项：整体左移，区间 (i, e] 内的多移一个「展开-折叠」差
+    const o = e - i;
+    const n = (1 + Math.floor((o - hero.wExpand) / hero.wCollapse)) * hero.wCollapse;
+    hero.els.forEach((el, idx) => {
+      let s = n;
+      if (i < pos[idx] && pos[idx] <= e) s += hero.wExpand - hero.wCollapse;
+      el.style.left = (pos[idx] - s) + 'px';
+    });
+  } else {
+    // 点左侧项：整体右移，新目标项多移一个「展开-折叠」差
+    hero.els.forEach((el, idx) => {
+      let n = hero.wCollapse;
+      if (idx === oldCursor) n += hero.wExpand - hero.wCollapse;
+      el.style.left = (pos[idx] + n) + 'px';
+    });
+  }
+}
+
+function updateHeroCounter() {
+  const c = $('#heroCounter');
+  if (!c || !hero.list.length) return;
+  c.innerHTML = `<b>${(hero.cursor % hero.list.length) + 1}</b> / ${hero.list.length}`;
+}
+
+// 群晖 select：先折叠旧项/展开新项并做带过渡的预位移，1 秒后无动画归位
+function heroSelect(i) {
+  const N = hero.els.length;
+  if (!N) return;
+  const target = ((i % N) + N) % N;
+  if (target === hero.cursor) return;
+  const prev = hero.cursor;
+  hero.els[prev].classList.add('collapse');
+  hero.els[target].classList.remove('collapse');
+  hero.cursor = target;
+  heroBeforeEffect(prev);
+  clearTimeout(hero.animTimer);
+  hero.animTimer = setTimeout(() => {
+    heroAfterEffect();
+    heroNormalize();
+  }, 1020);
+  updateHeroCounter();
+}
+
+// 游标进入复制区后无动画折回前半段，避免倒着扫过所有卡片
+function heroNormalize() {
+  const n = hero.list.length;
+  if (!n || hero.cursor < n) return;
+  hero.cursor -= n;
+  hero.els.forEach(el => el.classList.remove('transition'));
+  heroAfterEffect();
+  updateHeroCounter();
+}
+
+function heroGo(step) {
+  if (hero.els.length < 2) return;
+  heroSelect(hero.cursor + (Number(step) || 1));
+  heroRestartTimer();
 }
 
 function startHeroTimer() {
   stopHeroTimer();
   if (hero.list.length < 2) return;
-  hero.timer = setInterval(() => heroGo(hero.idx + 1), 6000);
+  hero.timer = setInterval(() => heroGo(1), 8000);
 }
 function stopHeroTimer() { if (hero.timer) { clearInterval(hero.timer); hero.timer = null; } }
+function heroRestartTimer() { stopHeroTimer(); startHeroTimer(); }
+
+// ---------- 首页：群晖式竖版海报横向带（只在首页显示；左侧另有「最近添加」入口） ----------
+function renderHeroStrips() {
+  const box = $('#heroStrips');
+  if (!box) return;
+  if (state.filter !== 'home' || state.search || !state.items.length) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  box.classList.remove('hidden');
+  const lang = I18N[state.settings.language] || I18N.zh;
+  const rows = [];
+  const recent = [...state.items]
+    .sort((a, b) => (Number(b.mtime) || 0) - (Number(a.mtime) || 0))
+    .slice(0, 20);
+  // 与 VideoStation 首页一致：只保留一排竖版海报带
+  if (recent.length) rows.push({ title: lang.recentlyAdded || '最近添加', items: recent });
+  box.innerHTML = '';
+  rows.forEach((row, ri) => {
+    const sec = document.createElement('div');
+    sec.className = 'hs-row';
+    sec.innerHTML = `
+      <div class="hs-head">
+        <h3>${escapeHtml(row.title)}</h3>
+        <div class="hs-nav">
+          <button class="hs-arrow" data-row="${ri}" data-dir="-1" title="上一组">‹</button>
+          <button class="hs-arrow" data-row="${ri}" data-dir="1" title="下一组">›</button>
+        </div>
+      </div>
+      <div class="hs-track" id="hsTrack${ri}"></div>`;
+    const track = sec.querySelector('.hs-track');
+    // 鼠标滚轮横向滚动：竖向滚轮映射为左右；到两端时把滚轮交还页面，避免卡住
+    track.addEventListener('wheel', (e) => {
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!d) return;
+      const max = track.scrollWidth - track.clientWidth;
+      if ((d < 0 && track.scrollLeft <= 0) || (d > 0 && track.scrollLeft >= max - 1)) return;
+      e.preventDefault();
+      track.style.scrollBehavior = 'auto'; // 滚轮跟手，取消 CSS 平滑
+      track.scrollLeft += d;
+    }, { passive: false });
+    row.items.forEach(it => {
+      const card = document.createElement('div');
+      card.className = 'hs-card';
+      const title = displayTitle(it);
+      const poster = document.createElement('div');
+      poster.className = 'hs-poster';
+      if (it.cover) {
+        const img = new Image();
+        img.src = it.cover;
+        img.loading = 'lazy';
+        img.alt = '';
+        img.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
+        poster.appendChild(img);
+      } else {
+        poster.textContent = title;
+      }
+      const label = document.createElement('div');
+      label.className = 'hs-title';
+      label.textContent = title;
+      card.appendChild(poster);
+      card.appendChild(label);
+      card.onclick = () => openDetail(it);
+      track.appendChild(card);
+    });
+    box.appendChild(sec);
+  });
+  box.querySelectorAll('.hs-arrow').forEach(btn => {
+    btn.onclick = () => stripScroll(Number(btn.dataset.row), Number(btn.dataset.dir));
+  });
+}
+
+function stripScroll(row, dir) {
+  const track = document.getElementById('hsTrack' + row);
+  if (!track) return;
+  track.scrollBy({ left: dir * Math.max(track.clientWidth * 0.8, 260), behavior: 'smooth' });
+}
 
 // ---------- 分页 ----------
 // 规则：一行 N 个（按窗口宽度算）；「全部视频」页固定显示 4 行，
@@ -774,8 +1233,19 @@ function renderSearchInfo(arr) {
 
 function renderGrid() {
   const grid = $('#grid');
+  // 首页对齐 VideoStation：轮播 + 一排竖版海报，不显示卡片墙与分页
+  if (state.filter === 'home' && !state.search) {
+    grid.innerHTML = '';
+    grid.classList.add('hidden');
+    $('#pager').classList.add('hidden');
+    $('#searchInfo').classList.add('hidden');
+    $('#filterBar').classList.add('hidden');
+    return;
+  }
+  grid.classList.remove('hidden');
   const all = sortViewItems(filteredItems());
   renderSearchInfo(all);
+  syncFilterBar(all.length);
   // 按当前窗口定好每行列数与行数（列看宽度、行看高度），铺满可视区；窗口变化时随之调整
   state.pageSize = computePageSize();
   applyGridCols();
@@ -821,6 +1291,7 @@ function renderGrid() {
                       <div class="fallback" style="display:none">${escapeHtml(displayTitle(it))}</div>`
                    : `<div class="fallback">${escapeHtml(displayTitle(it))}</div>`}
         ${badge}
+        ${it.watched ? '<span class="badge watched">已看</span>' : ''}
         ${it.favorite ? '<span class="fav-mark" title="已收藏">♥</span>' : ''}
         <div class="overlay">
           <button class="ov-play" title="播放" data-act="play">▶</button>
@@ -829,11 +1300,12 @@ function renderGrid() {
       </div>
       <div class="card-title">${escapeHtml(displayTitle(it))}</div>
       ${state.search ? `<div class="card-hit">${escapeHtml((state._hits.get(it.path) || []).join(' · '))}</div>` : ''}`;
-    card.onclick = () => openShots(it);
+    // 点击卡片直接进入新版详情弹窗（不再弹旧的截图浏览层）
+    card.onclick = () => openDetail(it);
     // 右键：刮削 / 编辑 / 收藏 / 删除 收到右键菜单里
     card.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openCardMenu(e, it); };
     const playBtn = card.querySelector('.overlay button');
-    if (playBtn) playBtn.onclick = (e) => { e.stopPropagation(); api.openPlayer(it.path, state.settings.playerPath); };
+    if (playBtn) playBtn.onclick = (e) => { e.stopPropagation(); playItem(it); };
     grid.appendChild(card);
   }
   renderPager(all.length);
@@ -851,6 +1323,7 @@ function openCardMenu(ev, it) {
     { act: 'play',   icon: '▶', label: t('ctxPlay') },
     { sep: true },
     { act: 'fav',    icon: isFav ? '♥' : '♡', label: isFav ? t('ctxUnfav') : t('ctxFav') },
+    { act: 'watched', icon: it.watched ? '◌' : '✓', label: it.watched ? t('ctxUnseen') : t('ctxSeen') },
     { act: 'edit',   icon: '✎', label: t('ctxEdit') },
     { act: 'scrape', icon: '🔍', label: t('ctxScrape') },
     { sep: true },
@@ -872,9 +1345,10 @@ function openCardMenu(ev, it) {
       e.stopPropagation();
       closeCardMenu();
       const act = b.dataset.act;
-      if (act === 'play') api.openPlayer(it.path, state.settings.playerPath);
+      if (act === 'play') playItem(it);
       else if (act === 'scrape') openScrapeModal(it);
       else if (act === 'fav') toggleFavorite(it);
+      else if (act === 'watched') setWatched(it, !it.watched);
       else if (act === 'reveal') api.showInFolder(it.path);
       else if (act === 'del') askDelete(it);
       else openDetail(it);   // 编辑信息走详情弹窗
@@ -1004,6 +1478,320 @@ async function toggleFavorite(it) {
   toast(it.favorite ? '已加入收藏 ❤' : '已取消收藏');
 }
 
+// 浏览状态：保存到条目本身（saveItems 整条覆盖写回库文件），播放时自动标记已看
+async function setWatched(it, watched) {
+  if (!it) return;
+  it.watched = !!watched;
+  try { await api.saveItems([it]); } catch {}
+  const idx = state.items.findIndex(i => i.path === it.path);
+  if (idx >= 0) state.items[idx] = it;
+  if (state.currentItem && state.currentItem.path === it.path) state.currentItem = it;
+  renderGrid();
+}
+
+// 浏览器能直接播放的容器（mp4/webm/mov 且非 HEVC）；其余走外部播放器 + 时间点兜底
+function isInlinePlayable(it) {
+  const ext = (it.path || '').split('.').pop().toLowerCase();
+  return ['mp4', 'webm', 'mov'].includes(ext);
+}
+
+function playItem(it) {
+  if (!it) return;
+  if (!it.watched) setWatched(it, true);
+  // 用户指定了自定义播放器：全程交给外部程序，内嵌播放器（含截图/GIF、字幕、上下集）不再提供
+  const customPlayer = String(state.settings.playerPath || '').trim();
+  if (customPlayer) {
+    api.openPlayer(it.path, customPlayer).catch(() => {});
+    return;
+  }
+  // 用独立播放器窗口播放：拥有自己的标题栏/最大化/缩放，不再作为主窗口浮层
+  if (api.openPlayerWindow) {
+    const s = buildSeries(it);
+    const payload = {
+      item: it,
+      series: s.list,                 // [{ item, ep }]，player-window.js 已兼容该结构
+      hwaccel: !!(state.settings.ffmpeg && state.settings.ffmpeg.hwaccel),
+      playerPath: state.settings.playerPath || '',
+      subOn: true
+    };
+    api.openPlayerWindow(payload).catch(() => {});
+    return;
+  }
+  // 老版本兜底：没有独立窗口 API 时仍用浮层
+  const inline = isInlinePlayable(it);
+  playerCtx.item = it;
+  playerCtx.inline = inline;
+  if (inline) openPlayerOverlay(it);
+  else { openPlayerFallback(it); api.openPlayer(it.path, state.settings.playerPath); }
+}
+
+// ---------- 内嵌播放器 ----------
+const playerCtx = {
+  item: null, inline: true, toastTimer: null,
+  subs: [], subOn: true, subTimer: null,
+  series: [], seriesPos: -1
+};
+
+// 解析 SRT/VTT 时间轴文本 → [{start,end,text}]（秒）
+function parseSubtitles(text, format) {
+  text = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const cues = [];
+  if (format === 'srt' || !format) {
+    const blocks = text.split(/\n{2,}/);
+    for (const b of blocks) {
+      const m = b.match(/(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})/);
+      if (!m) continue;
+      const lines = b.split('\n');
+      const ti = lines.findIndex(l => l.includes('-->'));
+      const body = lines.slice(ti + 1).join('\n').trim();
+      if (!body) continue;
+      cues.push({ start: subtitleTime(m[1]), end: subtitleTime(m[2]), text: body });
+    }
+  } else if (format === 'vtt') {
+    const lines = text.split('\n');
+    let cur = null;
+    for (const line of lines) {
+      const m = line.match(/(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}|\d{1,2}:\d{2}[,.]\d{1,3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}|\d{1,2}:\d{2}[,.]\d{1,3})/);
+      if (m) { if (cur) cues.push(cur); cur = { start: subtitleTime(m[1]), end: subtitleTime(m[2]), text: '' }; continue; }
+      if (cur) { const t = line.trim(); if (t && !/^WEBVTT|^NOTE/i.test(t)) cur.text += (cur.text ? '\n' : '') + t; }
+    }
+    if (cur && cur.text.trim()) cues.push(cur);
+  }
+  cues.sort((a, b) => a.start - b.start);
+  return cues;
+}
+function subtitleTime(s) {
+  const p = s.replace(',', '.').split(':').map(Number);
+  if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+  if (p.length === 2) return p[0] * 60 + p[1];
+  return 0;
+}
+
+// 集数识别：从文件名提取「系列 key + 集号」，把同系列影片按集号排序
+// 支持：cd1/2/3、-1/2/3、第N集、EP01、#N、(1)、_1 等
+function episodeInfo(it) {
+  const name = (it.path || '').split(/[\\/]/).pop() || '';
+  const base = name.replace(/\.[^.]+$/, '');
+  const title = it.title || '';
+  const patterns = [
+    /cd\s*(\d{1,3})\s*$/i, /[-_\s](\d{1,3})\s*$/,
+    /第\s*(\d{1,3})\s*集?\s*$/, /\bEP?\s*(\d{1,3})\s*$/i,
+    /#\s*(\d{1,3})\s*$/, /[（(](\d{1,3})[)）]\s*$/
+  ];
+  let ep = -1, key = '';
+  for (const re of patterns) {
+    const m = base.match(re);
+    if (m) { ep = parseInt(m[1], 10); key = base.slice(0, m.index).replace(/[\s_\-—]+$/, '').toLowerCase(); break; }
+  }
+  if (ep < 0) {
+    const mt = title.match(/#\s*(\d{1,3})\s*$/);
+    if (mt) { ep = parseInt(mt[1], 10); key = base.replace(/[\s_\-—]+$/, '').toLowerCase(); }
+  }
+  if (ep < 0) return null;
+  // 集号在文件名开头（如 EP03）时 key 会为空，用「数字归一化的整体名」兜底
+  if (!key) key = base.replace(/\d+/g, '#').toLowerCase();
+  return { key, ep };
+}
+// 为当前影片构建同系列列表（按集号升序），返回 {list, pos}
+function buildSeries(it) {
+  const info = episodeInfo(it);
+  if (!info) return { list: [], pos: -1 };
+  const list = state.items.filter(x => {
+    const xi = episodeInfo(x);
+    return xi && xi.key === info.key;
+  }).map(x => ({ item: x, ep: episodeInfo(x).ep }));
+  list.sort((a, b) => a.ep - b.ep || (a.item.path || '').localeCompare(b.item.path || ''));
+  const pos = list.findIndex(e => e.item.path === it.path);
+  return { list, pos };
+}
+function refreshEpisodeNav() {
+  const prev = $('#playerPrev'), next = $('#playerNext');
+  if (!prev || !next) return;
+  const s = buildSeries(playerCtx.item || {});
+  playerCtx.series = s.list;
+  playerCtx.seriesPos = s.pos;
+  const has = s.list.length > 1;
+  prev.disabled = !has || s.pos <= 0;
+  next.disabled = !has || s.pos < 0 || s.pos >= s.list.length - 1;
+  prev.classList.toggle('on', has && s.pos > 0);
+  next.classList.toggle('on', has && s.pos >= 0 && s.pos < s.list.length - 1);
+  const tip = $('#playerEpTip');
+  if (tip) {
+    if (has && s.pos >= 0) { tip.textContent = `本系列 ${s.list.length} 集 · 当前第 ${s.list[s.pos].ep} 集`; tip.classList.remove('hidden'); }
+    else tip.classList.add('hidden');
+  }
+}
+
+function fmtTime(sec) {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return h ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+function updatePlayerTime() {
+  const v = $('#playerVideo');
+  if (!v) return;
+  const cur = $('#playerTimeCur'), dur = $('#playerTimeDur');
+  if (cur) cur.textContent = fmtTime(v.currentTime);
+  if (dur) dur.textContent = fmtTime(v.duration || 0);
+}
+function parseTime(str) {
+  str = String(str || '').trim();
+  if (!str) return 0;
+  if (str.includes(':')) {
+    const parts = str.split(':').map(Number);
+    return parts.reduce((a, b) => a * 60 + (b || 0), 0);
+  }
+  return Number(str) || 0;
+}
+function playerToast(msg, ms = 2600) {
+  const el = $('#playerToast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(playerCtx.toastTimer);
+  playerCtx.toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
+}
+
+// 本地绝对路径 → file:// URL（浏览器不会把 C:/ 当相对路径）
+function toFileUrl(p) {
+  p = String(p || '');
+  if (p.startsWith('file://')) return p;
+  // 统一反斜杠为正斜杠（库里 Windows 路径两种都可能出现）
+  const norm = p.replace(/\\/g, '/');
+  if (/^[a-zA-Z]:\//.test(norm)) return 'file:///' + encodeURI(norm);
+  if (norm.startsWith('/')) return 'file://' + encodeURI(norm);
+  return 'file:///' + encodeURI(norm);
+}
+
+function openPlayerOverlay(it) {
+  const ov = $('#playerOverlay'), stage = $('#playerStage'), fb = $('#playerFallback');
+  if (!ov) return;
+  fb.classList.add('hidden');
+  stage.classList.remove('hidden');
+  ov.classList.remove('hidden');
+  $('#playerTitle').textContent = displayTitle(it);
+  const v = $('#playerVideo');
+  v.src = toFileUrl(it.path);
+  v.muted = false;
+  v.volume = Number($('#playerVol').value ?? 1);
+  v.currentTime = 0;
+  $('#playerLoading').classList.remove('hidden');
+  $('#playerSeek').value = 0;
+  const tc = $('#playerTimeCur'), td = $('#playerTimeDur');
+  if (tc) tc.textContent = '0:00:00';
+  if (td) td.textContent = '0:00:00';
+  $('#playerToggle').textContent = '▶';
+  refreshEpisodeNav();
+  loadSubtitles(it);
+  v.play().catch(() => {});
+}
+
+// 加载并渲染字幕（file:// 下不走原生 track，直接解析文本叠加显示）
+async function loadSubtitles(it) {
+  playerCtx.subs = [];
+  const sub = $('#playerSub'), layer = $('#playerSubtitle');
+  if (sub) { sub.classList.add('no-sub'); sub.classList.toggle('on', playerCtx.subOn); }
+  if (layer) layer.classList.add('hidden');
+  if (!it || !api.subtitleLoad) return;
+  try {
+    const r = await api.subtitleLoad(it.path);
+    if (!r || !r.text) return;
+    // 若期间切换了影片，丢弃过期结果
+    if (!playerCtx.item || playerCtx.item.path !== it.path) return;
+    playerCtx.subs = parseSubtitles(r.text, r.format);
+    if (sub) sub.classList.remove('no-sub');
+    renderSubtitle($('#playerVideo').currentTime || 0);
+  } catch {}
+}
+function renderSubtitle(time) {
+  const layer = $('#playerSubtitle');
+  if (!layer) return;
+  if (!playerCtx.subOn || !playerCtx.subs.length) { layer.classList.add('hidden'); return; }
+  const cue = playerCtx.subs.find(c => time >= c.start && time < c.end);
+  if (!cue) { layer.classList.add('hidden'); return; }
+  layer.textContent = cue.text;
+  layer.classList.remove('hidden');
+}
+
+// 切换同系列上一集/下一集：直接换src继续播放，不关闭浮层
+function gotoEpisode(step) {
+  const s = buildSeries(playerCtx.item || {});
+  if (s.list.length < 2 || s.pos < 0) return;
+  const to = s.pos + step;
+  if (to < 0 || to >= s.list.length) return;
+  const it = s.list[to].item;
+  if (!it) return;
+  if (!it.watched) setWatched(it, true);
+  playerCtx.item = it;
+  const inline = isInlinePlayable(it);
+  playerCtx.inline = inline;
+  if (inline) {
+    openPlayerOverlay(it);
+    playerToast(`第 ${s.list[to].ep} 集 · ${displayTitle(it)}`, 1800);
+  } else {
+    openPlayerFallback(it);
+    api.openPlayer(it.path, state.settings.playerPath);
+    playerToast(`已切换到第 ${s.list[to].ep} 集（外部播放器）`, 2200);
+  }
+}
+
+function openPlayerFallback(it) {
+  const ov = $('#playerOverlay'), stage = $('#playerStage'), fb = $('#playerFallback');
+  if (!ov) return;
+  stage.classList.add('hidden');
+  fb.classList.remove('hidden');
+  ov.classList.remove('hidden');
+  const v = $('#playerVideo');
+  try { v.pause(); v.removeAttribute('src'); v.load(); } catch {}
+  $('#pfHint').textContent = '视频已交给外部播放器；在上方填好时间点即可截图或做 GIF。';
+}
+
+function closePlayer() {
+  const ov = $('#playerOverlay');
+  if (!ov) return;
+  const v = $('#playerVideo');
+  try { v.pause(); v.removeAttribute('src'); v.load(); } catch {}
+  ov.classList.add('hidden');
+  $('#playerGifMenu').classList.add('hidden');
+  const sub = $('#playerSubtitle'); if (sub) sub.classList.add('hidden');
+  const tip = $('#playerEpTip'); if (tip) tip.classList.add('hidden');
+  playerCtx.item = null;
+  playerCtx.subs = [];
+}
+
+// 生成后复用现有入库链路：写入 currentItem.previews → saveItems → 刷新详情图集
+async function commitCapture(url, label) {
+  const it = playerCtx.item;
+  if (!it || !url) return;
+  it.previews = [...(it.previews || []), url];
+  const idx = state.items.findIndex(i => i.path === it.path);
+  if (idx >= 0) state.items[idx] = it;
+  if (state.currentItem && state.currentItem.path === it.path) state.currentItem = it;
+  try {
+    await api.saveItems([it]);
+    if (state.currentItem && state.currentItem.path === it.path) detailGalleryBuild(state.currentItem);
+    renderGrid();
+    playerToast(label + '已加入详情 ✓');
+  } catch (e) {
+    playerToast('保存失败：' + (e.message || e));
+  }
+}
+
+async function doCapture(mode, duration) {
+  const it = playerCtx.item;
+  if (!it) return;
+  const time = playerCtx.inline ? ($('#playerVideo').currentTime || 0) : parseTime($('#pfTime').value);
+  const hwaccel = !!(state.settings.ffmpeg && state.settings.ffmpeg.hwaccel);
+  playerToast(mode === 'gif' ? `正在生成 ${duration}s GIF…` : '正在截取当前画面…', 60000);
+  try {
+    const r = await api.mediaCapture({ filePath: it.path, time, mode, duration, hwaccel });
+    await commitCapture(r.url, mode === 'gif' ? 'GIF' : '截图');
+  } catch (e) {
+    playerToast('生成失败：' + (e.message || e), 5000);
+  }
+}
+
 function updateFavBtn(it) {
   const b = $('#dFav');
   if (!b || !it) return;
@@ -1012,11 +1800,144 @@ function updateFavBtn(it) {
   b.title = it.favorite ? '取消收藏' : '收藏';
 }
 
+// ---------- 详情页：剧照轮播 + 只读资料（Local Media Manager 风格） ----------
+const dGallery = { all: [], list: [], idx: 0, cover: '', tab: 'all' };
+
+function fmtFileSize(n) {
+  const b = Number(n) || 0;
+  if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+  if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
+  if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
+  return b + ' B';
+}
+function fmtLongDuration(min) {
+  const m = Math.round(Number(min) || 0);
+  if (!m) return '未知';
+  const h = Math.floor(m / 60), rest = m % 60;
+  return h ? `${h} 小时 ${rest} 分钟` : `${rest} 分钟`;
+}
+
+function detailGalleryBuild(it) {
+  const list = [];
+  dGallery.cover = it.cover || '';
+  if (it.cover) list.push(it.cover);
+  for (const p of (it.previews || [])) if (p && !list.includes(p)) list.push(p);
+  dGallery.all = list;
+  dGallery.tab = 'all';
+  detailGalleryApplyTab();
+}
+function detailGalleryApplyTab() {
+  dGallery.list = dGallery.tab === 'cover' ? dGallery.all.slice(0, 1)
+    : dGallery.tab === 'shots' ? dGallery.all.slice(1) : dGallery.all.slice();
+  dGallery.idx = 0;
+  ['all', 'cover', 'shots'].forEach(t => {
+    const b = $('#dTab' + t.charAt(0).toUpperCase() + t.slice(1));
+    if (b) b.classList.toggle('on', dGallery.tab === t);
+  });
+  detailGalleryRender();
+}
+function detailGalleryRender() {
+  const img = $('#dCover'), wrap = $('#dPreviews');
+  if (!img || !wrap) return;
+  const list = dGallery.list, n = list.length;
+  if (dGallery.idx >= n) dGallery.idx = 0;
+  const src = list[dGallery.idx];
+  if (src) img.src = src; else img.removeAttribute('src');
+  // 模糊铺底：同图放大模糊填充留白，配合 contain 等比完整显示
+  const blur = $('#dStageBlur');
+  if (blur) blur.style.backgroundImage = src ? `url("${cssUrl(src)}")` : '';
+  if ($('#dGalCount')) $('#dGalCount').textContent = n ? `${dGallery.idx + 1} / ${n}` : '';
+  if ($('#dGalTotal')) $('#dGalTotal').textContent = `(${dGallery.all.length})`;
+  if ($('#dGalPrev')) $('#dGalPrev').classList.toggle('hidden', n < 2);
+  if ($('#dGalNext')) $('#dGalNext').classList.toggle('hidden', n < 2);
+  wrap.innerHTML = '';
+  list.forEach((s, i) => {
+    const im = document.createElement('img');
+    im.src = s; im.loading = 'lazy'; im.alt = '';
+    im.className = i === dGallery.idx ? 'on' : '';
+    im.onclick = () => { dGallery.idx = i; detailGalleryRender(); };
+    wrap.appendChild(im);
+  });
+  // 当前选中缩略图自动滚入可见区（滚轮/箭头切图时同步跟随）
+  const active = wrap.querySelector('img.on');
+  if (active) {
+    const l = active.offsetLeft, r = l + active.offsetWidth;
+    if (l < wrap.scrollLeft) wrap.scrollLeft = l - 4;
+    else if (r > wrap.scrollLeft + wrap.clientWidth) wrap.scrollLeft = r - wrap.clientWidth + 4;
+  }
+}
+function detailGalleryGo(step) {
+  const n = dGallery.list.length;
+  if (n < 2) return;
+  dGallery.idx = (dGallery.idx + step + n) % n;
+  detailGalleryRender();
+}
+
+// 右侧只读资料：按 LMM 详情的两列 key-value 布局渲染
+function detailRenderView(it) {
+  if (!it) return;
+  $('#dTitle').textContent = displayTitle(it);
+  $('#dCode').textContent = it.code || '';
+  $('#dPath').textContent = it.path || '';
+  // 演员（带头像首字母占位；应用暂无演员头像数据）
+  $('#dActors').innerHTML = (it.actresses || []).map(a => {
+    const initial = escapeHtml(String(a).trim().slice(0, 1).toUpperCase() || '?');
+    return `<span class="actor-chip"><span class="actor-initial">${initial}</span>${escapeHtml(a)}</span>`;
+  }).join('');
+  // 字段：发行日期 / 时长 / 文件大小 / 番号 / 厂商 / 发行商 / 导演 / 分类
+  const rows = [
+    ['发行日期', it.date || '未知'],
+    ['时长', fmtLongDuration(it.duration)],
+    ['文件大小', fmtFileSize(it.size)],
+    ['番号', it.code || '—'],
+    ['厂商', it.studio || '—'],
+    ['发行商', it.publisher || '—'],
+    ['导演', it.director || '—'],
+    ['分类', it.category || '—'],
+  ];
+  $('#dFields').innerHTML = rows.map(([k, v]) =>
+    `<div class="dv-row"><span class="dv-key">${escapeHtml(k)}</span><span class="dv-val">${escapeHtml(v)}</span></div>`
+  ).join('') +
+    `<div class="dv-row wide"><span class="dv-key">欣赏评分</span><span class="dv-val">` +
+      `<span class="dv-stars">${starHtml(it.rating || 0)}</span> ${Number(it.rating) || 0} / 5</span></div>`;
+  // 标签：分类置顶蓝底，其后为历史标签
+  const tags = [];
+  if (it.category) tags.push(`<span class="dv-tag blue">${escapeHtml(it.category)}</span>`);
+  for (const t of (it.tags || [])) tags.push(`<span class="dv-tag">${escapeHtml(t)}</span>`);
+  $('#dTags').innerHTML = tags.join('');
+  // 来源页面
+  const src = $('#dSource');
+  if (it.detailUrl) {
+    src.innerHTML = `来源页面：<span class="dv-link" id="dSourceLink">${escapeHtml(it.detailUrl)}</span>`;
+    src.style.display = '';
+  } else { src.innerHTML = ''; src.style.display = 'none'; }
+}
+
+// 上一部 / 下一部：沿用当前视图的排序，避免跳到不相邻条目
+function detailStep(dir) {
+  const it = state.currentItem;
+  if (!it) return;
+  const list = sortViewItems(filteredItems());
+  const i = list.findIndex(x => x.path === it.path);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) { toast(dir < 0 ? '已经是第一部' : '已经是最后一部'); return; }
+  openDetail(list[j]);
+}
+
+// 详情页只读 / 编辑切换：底部「编辑」按钮与点击左侧大图共用
+function detailSetEdit(toEdit) {
+  const edit = $('#dEditPanel'), view = $('#dViewPanel');
+  if (!edit || !view) return;
+  edit.classList.toggle('hidden', !toEdit);
+  view.classList.toggle('hidden', toEdit);
+  const btn = $('#dEditToggle');
+  if (btn) btn.textContent = toEdit ? '✕ 关闭编辑' : '✎ 编辑';
+}
+
 function openDetail(it) {
   state.currentItem = it;
+  detailSetEdit(false);   // 每次打开默认只读视图
   updateFavBtn(it);
-  $('#dTitle').textContent = displayTitle(it);
-  $('#dPath').textContent = it.path;
   $('#fTitle').value = it.title || '';
   $('#fCode').value = it.code || '';
   $('#fDate').value = it.date || '';
@@ -1033,18 +1954,9 @@ function openDetail(it) {
   selCat.value = it.category || '';
   $('#fCover').value = (it.cover && !it.cover.startsWith('cover://')) ? it.cover : '';
   $('#fRating').value = it.rating || 0;
-  const coverImg = $('#dCover');
-  coverImg.src = it.cover || '';
-  coverImg.onerror = () => { coverImg.removeAttribute('src'); };
-  // 预览截图（点小图看大图）+ 简介
-  const pvWrap = $('#dPreviews');
-  pvWrap.innerHTML = '';
-  for (const src of (it.previews || [])) {
-    const im = document.createElement('img');
-    im.src = src; im.loading = 'lazy'; im.alt = '';
-    im.onclick = () => openCoverPreview(src);
-    pvWrap.appendChild(im);
-  }
+  // 左侧剧照轮播（封面 + 预览图，点缩略图切换大图）+ 右侧只读资料
+  detailGalleryBuild(it);
+  detailRenderView(it);
   const syn = $('#dSynopsis');
   if (it.synopsis) { syn.textContent = it.synopsis; syn.style.display = ''; }
   else { syn.style.display = 'none'; }
@@ -1101,6 +2013,7 @@ async function saveDetail() {
   renderGrid();
   renderCounts();
   renderCategories();
+  detailRenderView(it);
   toast('已保存');
 }
 
@@ -1381,18 +2294,15 @@ async function attachCover(dataUrl) {
     if (idx >= 0) state.items[idx] = it;
     await api.saveItems([it]);
     $('#fCover').value = '';          // 清掉远程地址，避免保存时把它盖回旧封面
-    const img = $('#dCover');
-    img.src = cover;
+    if (state.currentItem) detailGalleryBuild(state.currentItem);
     renderGrid();
     toast('封面已更新');
   } catch (e) { toast('封面保存失败：' + (e.message || e)); }
 }
 
 function appendPreviewImg(src) {
-  const im = document.createElement('img');
-  im.src = src; im.alt = '';
-  im.onclick = () => openCoverPreview(src);
-  $('#dPreviews').appendChild(im);
+  // 新图已写入 currentItem.previews，重建图集即可（thumbnail 点击切换大图）
+  if (state.currentItem) detailGalleryBuild(state.currentItem);
 }
 
 // ---------- 刮削 ----------
@@ -1451,6 +2361,7 @@ const SETTINGS_SECTIONS = [
   { id: 'theme',    icon: '🎨', nameKey: 'secTheme' },
   { id: 'hero',     icon: '🖼', nameKey: 'secHero' },
   { id: 'scrape',   icon: '🔍', nameKey: 'secScrape' },
+  { id: 'ffmpeg',   icon: '🎬', nameKey: 'secFfmpeg' },
   { id: 'network',  icon: '🌐', nameKey: 'secNetwork' },
   { id: 'privacy',  icon: '🔒', nameKey: 'secPrivacy' },
   { id: 'about',    icon: 'ℹ',  nameKey: 'secAbout' }
@@ -1460,11 +2371,12 @@ let currentSection = 'general';
 let dataDir = '';
 let lockPending = null;   // 隐私页里正在输入的启动密码 { pass, confirm }，离开页面即作废
 
-function openSettings() {
+function openSettings(section) {
   draftSettings = JSON.parse(JSON.stringify(state.settings));
   if (!draftSettings.network) draftSettings.network = { proxyEnabled: false, proxyMode: 'manual', proxyUrl: 'http://127.0.0.1:7897' };
   if (!draftSettings.hero) draftSettings.hero = { mode: 'random', count: 5 };
-  currentSection = 'general';
+  if (!draftSettings.ffmpeg) draftSettings.ffmpeg = { path: '', hwaccel: false };
+  currentSection = (typeof section === 'string' && section) ? section : 'general';
   renderSettingsNav();
   $('#saveHint').textContent = '';
   api.loadLibrary().then(lib => { dataDir = lib.dataDir; renderSettingsSection(); });
@@ -1536,6 +2448,46 @@ function themeSelect(mountId, items, value, onChange) {
   mount._closeTSelect = close;
 }
 
+async function refreshStreamStatus(recheck) {
+  const el = $('#ffStreamStatus');
+  if (!el) return;
+  try {
+    const s = recheck ? await (api.streamRecheck ? api.streamRecheck() : api.streamStatus()) : await api.streamStatus();
+    if (!s.found) { el.innerHTML = '<b style="color:#d29922">✗ 未找到 ffmpeg</b> · 非 mp4 格式仍会交给外部播放器。'; return; }
+    const driver = s.driver && s.driver.outdated
+      ? `<div style="margin-top:10px;padding:10px 12px;border:1px solid #d29922;border-radius:8px;background:rgba(210,153,34,.10);line-height:1.6">
+           <b style="color:#d29922">⚠ 建议更新显卡驱动</b><br>
+           <span style="font-size:11.5px">${escapeHtml(s.driver.hint)}</span><br>
+           <span style="font-size:11.5px;color:var(--text-dim)">当前只能走 ${escapeHtml(s.label)}，CPU 占用会偏高；驱动更新完点下方「重新检测」即可自动切到 NVENC，无需改代码。</span>
+           <div style="margin-top:8px;display:flex;gap:8px">
+             <button class="btn" id="btnOpenDriverPage">打开 NVIDIA 驱动下载页</button>
+             <button class="btn" id="btnRecheckStream">重新检测</button>
+           </div>
+         </div>`
+      : `<div style="margin-top:8px"><button class="btn" id="btnRecheckStream">重新检测编码器</button></div>`;
+    el.innerHTML = `<b style="color:${s.gpu ? '#3fb950' : '#d29922'}">${s.gpu ? '✓ 显卡编码' : '⚠ 非显卡编码'}</b> · ${escapeHtml(s.label)}（${escapeHtml(s.encoder)}）<br>
+      <span style="font-size:11.5px">解码优先调用显卡（D3D11VA/NVDEC），失败自动软解；4K 片源自动缩到 ${s.gpu ? '1080p' : '720p'} 以减轻压力。</span>` +
+      (s.notes && s.notes.length ? `<div style="font-size:11px;color:var(--text-dim);margin-top:6px;line-height:1.5">探测明细：${escapeHtml(s.notes.join('；'))}</div>` : '') + driver;
+    const drvBtn = $('#btnOpenDriverPage');
+    if (drvBtn) drvBtn.onclick = () => api.streamOpenDriverPage && api.streamOpenDriverPage();
+    const reBtn = $('#btnRecheckStream');
+    if (reBtn) reBtn.onclick = () => { reBtn.textContent = '检测中…'; refreshStreamStatus(true); };
+  } catch (e) { el.textContent = '检测失败：' + (e.message || e); }
+}
+
+async function refreshFfmpegStatus() {
+  const el = $('#ffStatus');
+  if (!el) return;
+  try {
+    const s = await api.ffmpegStatus($('#sFfmpegPath') ? $('#sFfmpegPath').value.trim() : '');
+    if (s.found) {
+      el.innerHTML = `<b style="color:#3fb950">✓ 可用</b> · 版本 ${escapeHtml(s.version)} · 来源：${escapeHtml(s.source)}<br><span style="font-size:11.5px;word-break:break-all">${escapeHtml(s.path)}</span>`;
+    } else {
+      el.innerHTML = '<b style="color:#d29922">✗ 未找到</b> · 截图/GIF 不可用；播放不受影响。请用下方任一方式安装 ffmpeg。';
+    }
+  } catch (e) { el.textContent = '检测失败：' + (e.message || e); }
+}
+
 function renderSettingsSection() {
   const body = $('#settingsBody');
   const d = draftSettings;
@@ -1582,6 +2534,68 @@ function renderSettingsSection() {
     $('#btnClearPlayer').onclick = () => { $('#sPlayerPath').value = ''; draftSettings.playerPath = ''; };
     $('#sPlayerPath').oninput = (e) => { draftSettings.playerPath = e.target.value.trim(); };
     $('#btnOpenDataDir').onclick = () => api.openInShell(dataDir);
+  }
+
+  else if (currentSection === 'ffmpeg') {
+    const ff = d.ffmpeg || {};
+    body.innerHTML = `
+      <h3>解码 · 截图与 GIF</h3>
+      <p class="sec-desc">内嵌播放器「看到哪截到哪」用 FFmpeg 抽帧合成 GIF、对不兼容格式实时转码；不装则截图/GIF 与实时转码不可用，mp4 播放不受影响。</p>
+      <div class="setting-block">
+        <div class="sb-label">当前状态</div>
+        <div class="sb-desc" id="ffStatus">检测中…</div>
+      </div>
+      <div class="setting-block">
+        <div class="sb-label">指定 ffmpeg.exe 路径</div>
+        <div class="sb-desc">手动指定优先级最高。留空则自动查找内置插件和系统 PATH。</div>
+        <div class="setting-inline">
+          <input type="text" id="sFfmpegPath" placeholder="留空自动查找" value="${escapeHtml(ff.path || '')}">
+          <button class="btn" id="btnBrowseFfmpeg">浏览</button>
+          <button class="btn" id="btnClearFfmpeg">清空</button>
+        </div>
+      </div>
+      <div class="setting-block">
+        <div class="sb-label">一键下载</div>
+        <div class="sb-desc">从 gyan.dev 下载 essentials 版，只取 ffmpeg.exe 放入应用插件目录（约 70MB）。国内网络可能较慢，失败可手动指定或打开网页下载。</div>
+        <div class="setting-inline">
+          <button class="btn primary" id="btnInstallFfmpeg">⬇ 一键下载安装</button>
+          <button class="btn" id="btnOpenFfmpegPage">打开下载网页</button>
+        </div>
+        <div class="sb-desc" id="ffInstallHint" style="margin-top:8px"></div>
+      </div>
+      <div class="setting-block">
+        <div class="sb-label">实时转码 · 显卡加速</div>
+        <div class="sb-desc" id="ffStreamStatus">检测中…</div>
+      </div>
+      <div class="setting-block">
+        <div class="sb-label">硬件解码加速</div>
+        <div class="sb-desc">抽帧/合成 GIF 时尝试用显卡解码（dxva2），失败会自动退回软解。H.265 4K 片源建议开启。</div>
+        ${switchHtml('sFfmpegHw', !!ff.hwaccel)}
+      </div>`;
+    $('#sFfmpegPath').oninput = (e) => { draftSettings.ffmpeg.path = e.target.value.trim(); refreshFfmpegStatus(); };
+    $('#btnBrowseFfmpeg').onclick = async () => {
+      const p = await api.ffmpegPick();
+      if (p) { $('#sFfmpegPath').value = p; draftSettings.ffmpeg.path = p; refreshFfmpegStatus(); }
+    };
+    $('#btnClearFfmpeg').onclick = () => { $('#sFfmpegPath').value = ''; draftSettings.ffmpeg.path = ''; refreshFfmpegStatus(); };
+    $('#sFfmpegHw').onchange = (e) => { draftSettings.ffmpeg.hwaccel = e.target.checked; };
+    $('#btnInstallFfmpeg').onclick = async () => {
+      const hint = $('#ffInstallHint');
+      hint.textContent = '正在下载并解压，请稍候…';
+      try {
+        const r = await api.ffmpegInstall();
+        if (r.ok) {
+          hint.textContent = `安装成功：${r.version}（${r.path}）`;
+          draftSettings.ffmpeg.path = '';
+          $('#sFfmpegPath').value = '';
+          refreshFfmpegStatus();
+          toast('FFmpeg 安装成功，记得点左下角保存');
+        } else hint.textContent = '安装失败：' + r.error;
+      } catch (e) { hint.textContent = '安装失败：' + (e.message || e); }
+    };
+    $('#btnOpenFfmpegPage').onclick = () => api.ffmpegOpenDownloadPage();
+    refreshFfmpegStatus();
+    refreshStreamStatus();
   }
 
   else if (currentSection === 'hero') {
@@ -1985,10 +2999,17 @@ function renderSettingsSection() {
     const ua = navigator.userAgent.match(/Electron\/([\d.]+)/);
     const chip = (t) => `<span class="about-chip">${t}</span>`;
     body.innerHTML = `
-      <h3>${t('secAbout')}</h3>
+      <div class="about-head">
+        <h3>${t('secAbout')}</h3>
+        <div class="about-actions">
+          <button class="gh-icon-btn" id="btnAboutGithub" title="访问 GitHub 项目地址">${GH_ICON}</button>
+          <button class="btn primary" id="btnAboutCheckUpdate">检查更新</button>
+        </div>
+      </div>
       <p class="sec-desc"></p>
+      <div id="aboutUpdateBox"></div>
       <div class="setting-block">
-        <div class="sb-label">我的影音库 <span style="color:var(--text-dim);font-size:12px">v0.1.0</span></div>
+        <div class="sb-label">我的影音库 <span style="color:var(--text-dim);font-size:12px">v${escapeHtml(appInfo.version)}</span></div>
         <div class="sb-desc">一款注重隐私的本地影片库管理工具：卡片墙浏览 · 首页轮播 · 交互式刮削 · 外部播放器调用 · 浅白/暗黑/毛玻璃三主题。</div>
       </div>
       <div class="setting-block">
@@ -2017,6 +3038,9 @@ function renderSettingsSection() {
         · 「刮削失败」分类里的条目可逐个手动重刮<br>
         · 所有记录仅存本机，可在「隐私」中随时清除</div>
       </div>`;
+    $('#btnAboutGithub').onclick = () => api.updateOpenRepo();
+    $('#btnAboutCheckUpdate').onclick = () => openUpdateModal();
+    renderAboutUpdateBox();
   }
 }
 
@@ -2130,6 +3154,156 @@ async function saveSettingsDraft() {
   $('#saveHint').textContent = '已保存 ✓';
   toast('设置已保存');
 }
+
+// ============ 自动更新（GitHub Releases） ============
+let appInfo = { version: '0.1.2', repo: 'https://github.com/sk20032004/navi-media' };
+let updateState = { result: null, downloading: false };
+const GH_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>';
+const UPDATE_HELP_BTNS = `
+  <div class="btn-row">
+    <button class="btn" id="updRepo">访问项目地址</button>
+    <button class="btn" id="updReleases">打开 Releases 下载页</button>
+  </div>`;
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  return (n / 1024).toFixed(0) + ' KB';
+}
+function bindUpdateHelpBtns() {
+  const repo = $('#updRepo'); if (repo) repo.onclick = () => api.updateOpenRepo();
+  const rel = $('#updReleases'); if (rel) rel.onclick = () => api.updateOpenReleases();
+}
+function renderAboutUpdateBox() {
+  const box = $('#aboutUpdateBox');
+  if (!box) return;
+  const r = updateState.result;
+  if (!r) {
+    box.innerHTML = `<div class="about-update-inline">当前版本 <b>v${escapeHtml(appInfo.version)}</b> <span class="au-dim">· 打开软件时会自动静默检查更新，也可点上方「检查更新」立即查看。</span></div>`;
+  } else if (!r.ok) {
+    box.innerHTML = `<div class="about-update-inline"><b>检查更新失败</b> <span class="au-dim">· 网络不可达，请开启代理后重试，或访问项目地址手动下载。</span></div>`;
+  } else if (r.hasUpdate) {
+    box.innerHTML = `<div class="about-update-inline"><b>发现新版本 v${escapeHtml(r.latest.version)}</b> <span class="au-dim">· 当前 v${escapeHtml(r.current)}，点上方「检查更新」即可下载安装。</span></div>`;
+  } else {
+    box.innerHTML = `<div class="about-update-inline"><b>已是最新版本 v${escapeHtml(r.current)}</b> <span class="au-dim">· 检查更新不会上传任何本地数据。</span></div>`;
+  }
+}
+function openUpdateModal() {
+  $('#updateToast').classList.add('hidden');
+  showModal('updateModal');
+  runUpdateCheck();
+}
+async function runUpdateCheck() {
+  $('#updateTitle').textContent = '检查更新';
+  $('#updateBody').innerHTML = '<div class="upd-status">正在连接 GitHub 检查更新…</div>' +
+    '<div class="upd-meta">若长时间无响应，通常是网络不通；可到「设置 → 网络」开启代理后重试。</div>';
+  let r;
+  try { r = await api.updateCheck(); }
+  catch (e) { r = { ok: false, reachable: false, current: appInfo.version, error: String(e.message || e) }; }
+  updateState.result = r;
+  renderAboutUpdateBox();
+  renderUpdateResult(r);
+}
+function renderUpdateResult(r) {
+  const body = $('#updateBody');
+  if (!body) return;
+  if (!r.ok) {
+    body.innerHTML = `
+      <div class="upd-warn">⚠ 无法连接 GitHub：${escapeHtml(r.error || '网络不可达')}<br>
+      国内网络通常需要代理。请打开代理软件，到「设置 → 网络」开启并保存后重新检查；也可一键直达项目地址手动下载覆盖安装。</div>
+      <div class="upd-meta">当前版本 v${escapeHtml(r.current || appInfo.version)} · 检查更新只访问 GitHub API，不会上传任何本地数据。</div>
+      <div class="btn-row">
+        <button class="btn primary" id="updOpenProxy">打开代理设置</button>
+        <button class="btn" id="updRetry">重新检查</button>
+      </div>${UPDATE_HELP_BTNS}`;
+    $('#updOpenProxy').onclick = () => { hideModal('updateModal'); openSettings('network'); };
+    $('#updRetry').onclick = runUpdateCheck;
+    bindUpdateHelpBtns();
+    return;
+  }
+  if (!r.hasUpdate) {
+    body.innerHTML = `
+      <div class="upd-ver">✓ 已是最新版本 v${escapeHtml(r.current)}</div>
+      <div class="upd-meta">远端最新发布：${escapeHtml(r.latest.name || ('v' + r.latest.version))}${escapeHtml(r.latest.tag ? '（' + r.latest.tag + '）' : '')} · 打开软件时会自动静默检查，有新版本会提示。</div>
+      ${UPDATE_HELP_BTNS}`;
+    bindUpdateHelpBtns();
+    return;
+  }
+  // 远端发布了新版本但没带安装包资产时，不给出「下载并安装」（点了会没反应），改为引导手动下载
+  if (!r.latest || !r.latest.asset) {
+    body.innerHTML = `
+      <div class="upd-ver">发现新版本 v${escapeHtml(r.latest ? r.latest.version : '')}</div>
+      <div class="upd-meta">当前版本 v${escapeHtml(r.current)} · 该发布暂未提供可自动下载的安装包。</div>
+      <div class="upd-warn">请到项目 Releases 页面手动下载安装包后覆盖安装；媒体库与设置不会丢失。</div>
+      ${UPDATE_HELP_BTNS}`;
+    bindUpdateHelpBtns();
+    return;
+  }
+  const L = r.latest, a = L.asset || {};
+  body.innerHTML = `
+    <div class="upd-ver">发现新版本 v${escapeHtml(L.version)}</div>
+    <div class="upd-meta">当前版本 v${escapeHtml(r.current)}
+      ${L.published ? ' · 发布于 ' + escapeHtml(String(L.published).slice(0, 10)) : ''}
+      ${a.size ? ' · 安装包 ' + escapeHtml(a.name) + '（' + fmtBytes(a.size) + '）' : ''}</div>
+    ${L.notes ? `<div class="upd-notes">${escapeHtml(L.notes)}</div>` : ''}
+    <div class="upd-meta">下载完成后会自动打开安装程序并关闭当前应用；覆盖安装不会清除你的媒体库与设置。</div>
+    <div class="btn-row">
+      <button class="btn primary" id="updDownload">下载并安装</button>
+    </div>
+    <div id="updProgress"></div>
+    ${UPDATE_HELP_BTNS}`;
+  $('#updDownload').onclick = startUpdateDownload;
+  bindUpdateHelpBtns();
+}
+function progressHtml(pct, label) {
+  return `<div class="upd-progress"><div class="upd-progress-fill" id="updBar" style="width:${pct}%"></div></div>
+    <div class="upd-progress-text"><span id="updLabel">${escapeHtml(label)}</span><span id="updPct">${pct}%</span></div>`;
+}
+function setUpdateProgress(pct, label) {
+  const bar = $('#updBar'), txt = $('#updPct'), lab = $('#updLabel');
+  if (bar) bar.style.width = pct + '%';
+  if (txt) txt.textContent = pct + '%';
+  if (lab) lab.textContent = label;
+}
+async function startUpdateDownload() {
+  const a = updateState.result && updateState.result.latest && updateState.result.latest.asset;
+  const box = $('#updProgress');
+  if (!a || !box) return;
+  const btn = $('#updDownload');
+  updateState.downloading = true;
+  if (btn) {
+    btn.textContent = '取消下载';
+    btn.onclick = () => api.updateCancel();
+  }
+  box.innerHTML = progressHtml(0, '正在下载安装包…');
+  let r;
+  try { r = await api.updateDownload(a); }
+  catch (e) { r = { ok: false, error: String(e.message || e) }; }
+  updateState.downloading = false;
+  if (r.ok && r.filePath) {
+    setUpdateProgress(100, '下载完成，正在启动安装程序…');
+    const ir = await api.updateInstall(r.filePath);
+    if (ir && ir.ok) return;   // 应用即将退出
+    box.innerHTML = `<div class="upd-warn">安装程序启动失败：${escapeHtml((ir && ir.error) || '未知错误')}。请手动打开安装包安装。</div>`;
+  } else {
+    box.innerHTML = `<div class="upd-warn">下载未成功：${escapeHtml(r.error || '未知错误')}。可重新下载，或到项目地址手动下载后覆盖安装。</div>`;
+  }
+  if (btn) { btn.disabled = false; btn.textContent = '重试下载'; btn.onclick = startUpdateDownload; }
+}
+if (api.onUpdateProgress) api.onUpdateProgress((p) => {
+  if (!updateState.downloading) return;
+  if (p.phase === 'downloading') setUpdateProgress(p.percent || 0, fmtBytes(p.loaded) + ' / ' + fmtBytes(p.total));
+  else if (p.phase === 'done') setUpdateProgress(100, '下载完成，正在启动安装程序…');
+});
+if (api.onUpdateAvailable) api.onUpdateAvailable((r) => {
+  updateState.result = r;
+  renderAboutUpdateBox();
+  $('#updateToastTitle').textContent = '发现新版本 v' + (r.latest && r.latest.version);
+  $('#updateToastSub').textContent = '当前 v' + r.current + ' · 点击查看更新并一键安装';
+  $('#updateToast').classList.remove('hidden');
+});
+$('#btnUpdateToastGo').onclick = () => openUpdateModal();
+$('#btnUpdateToastClose').onclick = () => $('#updateToast').classList.add('hidden');
 
 // ---------- 工具 ----------
 function showModal(id) { $('#' + id).classList.remove('hidden'); }

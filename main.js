@@ -3,11 +3,14 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const http = require('http');
+const { spawn, spawnSync } = require('child_process');
 const { scanFolder, parseCode, readSidecarMeta, VIDEO_EXT } = require('./lib/scanner');
 const scraper = require('./lib/scraper');
 
+const isWin = process.platform === 'win32';
 let mainWindow = null;
+let playerWindow = null;   // 独立播放器窗口
 
 // 简易文件日志。开发时写项目目录 run.log；打包后写入用户数据目录（安装目录只读，且方便用户反馈问题）。
 function logFilePath() {
@@ -542,6 +545,9 @@ function createWindow() {
     height: 860,
     minWidth: 960,
     minHeight: 600,
+    // 只允许「默认尺寸」与「最大化」两态：禁止拖拽边缘自由拉伸，但保留最大化能力
+    resizable: false,
+    maximizable: true,
     transparent: true,
     backgroundColor: '#00000000',
     frame: false,
@@ -557,6 +563,10 @@ function createWindow() {
     }
   });
   mainWindow.once('ready-to-show', () => mainWindow.show());
+  // 主窗口关闭时联动关闭独立播放器，避免残留窗口挡住退出
+  mainWindow.on('close', () => {
+    if (playerWindow && !playerWindow.isDestroyed()) playerWindow.close();
+  });
   attachWindowHooks(mainWindow);
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
@@ -583,6 +593,8 @@ function attachWindowHooks(win) {
     const s = settings();
     const ok = s.theme === 'glass' ? applyAcrylic(win, true, s.glassTint) : applyAcrylic(win, false, 0);
     win.webContents.send('glass:acrylic', s.theme === 'glass' && ok);
+    // 页面就绪后静默检查更新（无更新/网络不通都不打扰用户）
+    if (win === mainWindow) setTimeout(() => silentUpdateCheck().catch(() => {}), 2500);
   });
   // 拖动 / 缩放：进入降级模式（关 acrylic），松开鼠标自动恢复（仅 glass 主题有意义）
   ['will-move', 'move', 'will-resize', 'resize'].forEach(ev => {
@@ -703,7 +715,7 @@ protocol.registerSchemesAsPrivileged([
 function registerCoverProtocol() {
   const serve = async (file) => {
     const ext = path.extname(file).toLowerCase();
-    const mime = { '.png': 'image/png', '.webp': 'image/webp', '.bmp': 'image/bmp' }[ext] || 'image/jpeg';
+    const mime = { '.png': 'image/png', '.webp': 'image/webp', '.bmp': 'image/bmp', '.gif': 'image/gif' }[ext] || 'image/jpeg';
     const data = await fsp.readFile(file);
     return new Response(data, { headers: { 'content-type': mime } });
   };
@@ -1028,6 +1040,101 @@ ipcMain.handle('window:maximize', () => {
   if (mainWindow.isMaximized()) mainWindow.unmaximize(); else mainWindow.maximize();
 });
 ipcMain.handle('window:close', () => mainWindow.close());
+
+// ---------- 独立播放器窗口 ----------
+// 用真正的 BrowserWindow 承载播放，拥有自己的标题栏/最大化/缩放，不再作为主窗口浮层
+function openPlayerWindow(payload) {
+  if (playerWindow && !playerWindow.isDestroyed()) {
+    // 已开着：把新影片推过去，直接切片，避免重复开窗
+    playerWindow.webContents.send('player:load', payload);
+    if (playerWindow.isMinimized()) playerWindow.restore();
+    playerWindow.focus();
+    return;
+  }
+  playerWindow = new BrowserWindow({
+    width: 1120,
+    height: 720,
+    minWidth: 720,
+    minHeight: 460,
+    resizable: true,
+    maximizable: true,
+    transparent: false,
+    backgroundColor: '#141417',
+    frame: false,               // 自绘标题栏（沿用 Windows 媒体播放器风格）
+    titleBarStyle: 'hidden',
+    show: false,
+    icon: app.isPackaged
+      ? path.join(process.resourcesPath, 'icon.ico')
+      : path.join(__dirname, 'build', 'icon.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  playerWindow.once('ready-to-show', () => playerWindow.show());
+  playerWindow.on('closed', () => { playerWindow = null; });
+  // 最大化/还原状态同步给渲染层，用于切换标题栏按钮图标
+  playerWindow.on('maximize', () => { if (playerWindow && !playerWindow.isDestroyed()) playerWindow.webContents.send('player:max-state', true); });
+  playerWindow.on('unmaximize', () => { if (playerWindow && !playerWindow.isDestroyed()) playerWindow.webContents.send('player:max-state', false); });
+  playerWindow.loadFile(path.join(__dirname, 'renderer', 'player.html'));
+  playerWindow.webContents.once('did-finish-load', () => {
+    if (playerWindow && !playerWindow.isDestroyed()) playerWindow.webContents.send('player:load', payload);
+  });
+  logLine('[player] 打开独立播放器窗口');
+}
+
+ipcMain.handle('player:openWindow', async (e, payload) => { openPlayerWindow(payload); return true; });
+ipcMain.handle('playerwin:minimize', () => { if (playerWindow && !playerWindow.isDestroyed()) playerWindow.minimize(); });
+ipcMain.handle('playerwin:maximize', () => {
+  if (!playerWindow || playerWindow.isDestroyed()) return;
+  if (playerWindow.isMaximized()) playerWindow.unmaximize(); else playerWindow.maximize();
+});
+ipcMain.handle('playerwin:close', () => { if (playerWindow && !playerWindow.isDestroyed()) playerWindow.close(); });
+// 浏览器无法内嵌播放时：把播放器窗口收成一个小对话框，避免大黑窗口压在主界面上
+let playerNormalBounds = null;
+ipcMain.handle('playerwin:fallbackSize', () => {
+  if (!playerWindow || playerWindow.isDestroyed()) return;
+  try {
+    if (!playerWindow.isMaximized()) playerNormalBounds = playerWindow.getBounds();
+    playerWindow.unmaximize();
+    playerWindow.setResizable(false);
+    playerWindow.setMinimumSize(560, 360);
+    playerWindow.setBounds({ width: 600, height: 400 });
+    playerWindow.center();
+  } catch (e) { logLine('[player] fallbackSize 失败 ' + e.message); }
+});
+ipcMain.handle('playerwin:normalSize', () => {
+  if (!playerWindow || playerWindow.isDestroyed()) return;
+  try {
+    playerWindow.setResizable(true);
+    playerWindow.setMinimumSize(720, 460);
+    if (playerNormalBounds) playerWindow.setBounds(playerNormalBounds);
+    else { playerWindow.setBounds({ width: 1120, height: 720 }); playerWindow.center(); }
+  } catch (e) { logLine('[player] normalSize 失败 ' + e.message); }
+});
+
+// 播放器窗口标记已看：落库并通知主窗口同步状态
+ipcMain.handle('player:setWatched', async (e, { path: p, watched }) => {
+  const db = loadDb();
+  const it = db.items.find(i => i.path === p);
+  if (it) { it.watched = !!watched; saveDb(db); }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('player:itemUpdated', { path: p, watched: !!watched });
+  return true;
+});
+
+// 播放器窗口截图/GIF 生成后落库：把图片 url 追加到影片 previews，并让主窗口刷新详情/网格
+ipcMain.handle('player:captureCommit', async (e, { path: p, url, mode }) => {
+  if (!p || !url) throw new Error('截图数据不完整');
+  const db = loadDb();
+  const it = db.items.find(i => i.path === p);
+  if (!it) throw new Error('找不到影片记录：' + p);
+  it.previews = [...(it.previews || []), url];
+  saveDb(db);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('player:captureAdded', { path: p, url, mode: mode || 'shot' });
+  logLine('[player] 截图入库 ' + (mode || 'shot') + ' ' + p);
+  return true;
+});
 
 ipcMain.handle('dialog:selectFolder', async () => {
   const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
@@ -1488,6 +1595,65 @@ ipcMain.handle('image:dataUrl', async (e, p) => {
   return `data:${mime};base64,` + buf.toString('base64');
 });
 
+// 读取字幕文件：UTF-8 优先，出现乱码再用 GB18030 解码（Node 内置 TextDecoder）
+async function readSubtitleFile(file) {
+  const ext = (path.extname(file) || '').toLowerCase();
+  if (ext === '.ass' || ext === '.ssa') return { text: await fsp.readFile(file, 'utf8'), file, format: 'ass' };
+  let buf = await fsp.readFile(file);
+  let text = buf.toString('utf8');
+  let bad = 0;
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 0xFFFD) bad++;
+  if (bad > 3) text = new TextDecoder('gb18030').decode(buf);
+  return { text, file, format: ext === '.vtt' ? 'vtt' : 'srt' };
+}
+
+// 手动选择字幕文件（Windows 媒体播放器「选择字幕文件」）
+ipcMain.handle('subtitle:pick', async () => {
+  const parent = (playerWindow && !playerWindow.isDestroyed()) ? playerWindow : mainWindow;
+  const r = await dialog.showOpenDialog(parent, {
+    title: '选择字幕文件',
+    properties: ['openFile'],
+    filters: [
+      { name: '字幕文件', extensions: ['srt', 'ass', 'ssa', 'vtt', 'sub'] },
+      { name: '所有文件', extensions: ['*'] }
+    ]
+  });
+  if (r.canceled || !r.filePaths || !r.filePaths[0]) return null;
+  try {
+    return await readSubtitleFile(r.filePaths[0]);
+  } catch (err) {
+    logLine('[subtitle] 手动载入失败 ' + err.message);
+    throw new Error('无法读取字幕文件：' + err.message);
+  }
+});
+
+// 读取视频的同名字幕文件（.srt/.ass/.vtt/.sub），返回 { text, file, format }
+ipcMain.handle('subtitle:load', async (e, videoPath) => {
+  const clean = String(videoPath || '');
+  const dir = path.dirname(clean);
+  const base = path.basename(clean, path.extname(clean));
+  const exts = ['.srt', '.ass', '.ssa', '.vtt', '.sub'];
+  // 候选：精确同名 → 同名.chs/.sc/.简体 → 去掉扩展名前缀模糊匹配
+  const cand = [];
+  for (const ext of exts) cand.push(base + ext);
+  for (const tag of ['.chs', '.sc', '.zh', '.cn', '.简体']) for (const ext of ['.srt', '.ass', '.vtt']) cand.push(base + tag + ext);
+  let file = null;
+  for (const name of cand) {
+    const p = path.join(dir, name);
+    try { if ((await fsp.stat(p)).isFile()) { file = p; break; } } catch {}
+  }
+  if (!file) {
+    // 兜底：同目录下扩展名为字幕且文件名以 base 开头
+    try {
+      const files = await fsp.readdir(dir);
+      const hit = files.find(f => f.toLowerCase().startsWith(base.toLowerCase() + '.') && exts.includes(path.extname(f).toLowerCase()));
+      if (hit) file = path.join(dir, hit);
+    } catch {}
+  }
+  if (!file) return null;
+  return await readSubtitleFile(file);
+});
+
 // 保存用户裁切后的图片（dataURL）：
 //  - 给了 itemPath → 存到该视频的资产文件夹（fanart-userNN.jpg，避免与刮削图重名）
 //  - 否则退回旧的中央缓存目录（user01/user02...）
@@ -1549,6 +1715,592 @@ ipcMain.handle('image:saveCover', async (e, { itemPath, base, dataUrl }) => {
   return 'cover://' + fileName;
 });
 
+// ---------- FFmpeg：截图 / GIF 抽帧 ----------
+// 路径三级查找：设置里指定 → 应用目录 plugins/ffmpeg/ → 系统 PATH
+const FFMPEG_DOWNLOAD_URL = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip';
+function pluginsDir() { return path.join(__dirname, 'plugins', 'ffmpeg'); }
+
+function resolveFfmpeg(cfgOverride) {
+  const cfg = cfgOverride || (loadSettings().ffmpeg || {});
+  const candidates = [];
+  if (cfg.path) candidates.push(cfg.path);
+  candidates.push(path.join(pluginsDir(), isWin ? 'ffmpeg.exe' : 'ffmpeg'));
+  candidates.push('ffmpeg');
+  for (const c of candidates) {
+    if (!c) continue;
+    // PATH 里的裸命令用 where/which 解析；绝对路径直接看存在性
+    if (c === 'ffmpeg') {
+      const probe = spawnSync(isWin ? 'where' : 'which', ['ffmpeg'], { windowsHide: true, encoding: 'utf8' });
+      if (probe.status === 0 && probe.stdout.trim()) {
+        const first = probe.stdout.trim().split(/\r?\n/)[0].trim();
+        if (first && fs.existsSync(first)) return { path: first, source: '系统 PATH' };
+      }
+      continue;
+    }
+    if (fs.existsSync(c)) return { path: c, source: cfg.path === c ? '手动指定' : '内置插件' };
+  }
+  return null;
+}
+
+function ffmpegVersion(exe) {
+  try {
+    const r = spawnSync(exe, ['-version'], { windowsHide: true, encoding: 'utf8', timeout: 8000 });
+    const line = (r.stdout || '').split(/\r?\n/)[0] || '';
+    const m = /ffmpeg\s+version\s+([\w.\-]+)/i.exec(line);
+    return m ? m[1] : (line.slice(0, 60) || 'unknown');
+  } catch { return 'unknown'; }
+}
+
+ipcMain.handle('ffmpeg:status', async (e, overridePath) => {
+  const cfg = Object.assign({}, loadSettings().ffmpeg || {}, overridePath ? { path: overridePath } : {});
+  const found = resolveFfmpeg(cfg);
+  return {
+    found: !!found,
+    path: found ? found.path : '',
+    source: found ? found.source : '',
+    version: found ? ffmpegVersion(found.path) : '',
+    configured: cfg.path || '',
+    hwaccel: !!cfg.hwaccel
+  };
+});
+
+ipcMain.handle('ffmpeg:pick', async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: '选择 ffmpeg.exe',
+    properties: ['openFile'],
+    filters: [{ name: 'ffmpeg', extensions: isWin ? ['exe'] : ['*'] }, { name: '所有文件', extensions: ['*'] }]
+  });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+ipcMain.handle('ffmpeg:openDownloadPage', async () => { await shell.openExternal('https://www.gyan.dev/ffmpeg/builds/'); return true; });
+
+// 一键下载 essentials build，只取 ffmpeg.exe（及 ffprobe.exe）放进 plugins/ffmpeg/
+// 返回 { ok, path, version } 或 { ok:false, error }。下载失败不影响其它功能。
+ipcMain.handle('ffmpeg:install', async () => {
+  const targetDir = pluginsDir();
+  const targetExe = path.join(targetDir, isWin ? 'ffmpeg.exe' : 'ffmpeg');
+  try {
+    await fsp.mkdir(targetDir, { recursive: true });
+    logLine('[ffmpeg] 开始下载 ' + FFMPEG_DOWNLOAD_URL);
+    const res = await net.fetch(FFMPEG_DOWNLOAD_URL);
+    if (!res.ok) throw new Error('下载失败，HTTP ' + res.status);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 1024 * 1024) throw new Error('下载内容异常（体积过小）');
+    const zipPath = path.join(targetDir, 'ffmpeg-download.zip');
+    await fsp.writeFile(zipPath, buf);
+    // 解压：Windows 用 PowerShell Expand-Archive，避免额外依赖
+    const tmpDir = path.join(targetDir, '_unzip');
+    await fsp.rm(tmpDir, { recursive: true, force: true });
+    await fsp.mkdir(tmpDir, { recursive: true });
+    if (isWin) {
+      const ps = `Expand-Archive -LiteralPath "${zipPath}" -DestinationPath "${tmpDir}" -Force`;
+      const r = spawnSync('powershell', ['-NoProfile', '-Command', ps], { windowsHide: true, encoding: 'utf8', timeout: 180000 });
+      if (r.status !== 0) throw new Error('解压失败：' + (r.stderr || '').slice(0, 200));
+    } else {
+      throw new Error('当前系统请手动下载并指定 ffmpeg 路径');
+    }
+    // 递归找到 ffmpeg.exe，复制到目标位置
+    let foundExe = '';
+    const walk = async (dir) => {
+      for (const name of await fsp.readdir(dir)) {
+        const p = path.join(dir, name);
+        const st = await fsp.stat(p);
+        if (st.isDirectory()) { await walk(p); }
+        else if (name.toLowerCase() === (isWin ? 'ffmpeg.exe' : 'ffmpeg')) foundExe = foundExe || p;
+      }
+    };
+    await walk(tmpDir);
+    if (!foundExe) throw new Error('压缩包里没有找到 ffmpeg.exe');
+    await fsp.copyFile(foundExe, targetExe);
+    await fsp.rm(tmpDir, { recursive: true, force: true });
+    await fsp.rm(zipPath, { force: true });
+    logLine('[ffmpeg] 安装完成 ' + targetExe);
+    return { ok: true, path: targetExe, version: ffmpegVersion(targetExe) };
+  } catch (e) {
+    logLine('[ffmpeg] 安装失败 ' + (e.message || e));
+    return { ok: false, error: e.message || String(e) };
+  }
+});
+
+// 核心：给定视频 + 时间点，抽一张截图或合成一段 GIF，写入视频同目录资产夹
+// payload: { filePath, time, mode:'shot'|'gif', duration, hwaccel }
+function ffmpegArgs(video, time, mode, duration, out, hwaccel) {
+  const t = Math.max(0, Number(time) || 0).toFixed(3);
+  const args = [];
+  // 可选硬件解码：以 dxva2（Windows 通用）优先，失败自动降级由调用方处理
+  if (hwaccel && isWin) args.push('-hwaccel', 'dxva2');
+  args.push('-y');
+  if (mode === 'gif') {
+    const dur = Math.min(30, Math.max(1, Number(duration) || 5));
+    args.push('-ss', t, '-i', video, '-t', String(dur));
+    // LMM 同款双通道调色板：画质远好于单通道
+    const vf = 'fps=12,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse=dither=bayer';
+    args.push('-vf', vf, '-loop', '0', out);
+  } else {
+    // -ss 放在 -i 前是快速定位；再用 -frames:v 1 精确取一帧
+    args.push('-ss', t, '-i', video, '-frames:v', '1', '-q:v', '2', out);
+  }
+  return args;
+}
+
+ipcMain.handle('media:capture', async (e, payload) => {
+  const { filePath, time, mode, duration, hwaccel } = payload || {};
+  if (!filePath || !fs.existsSync(filePath)) throw new Error('找不到视频文件：' + filePath);
+  const found = resolveFfmpeg();
+  if (!found) throw new Error('未找到 ffmpeg，请到「设置 → FFmpeg」指定或一键下载');
+  const dir = await assetDirForPath(filePath);
+  const stamp = Date.now().toString(36);
+  const out = path.join(dir, `cap-${mode === 'gif' ? 'gif' : 'shot'}-${stamp}.${mode === 'gif' ? 'gif' : 'jpg'}`);
+  const run = (useHw) => new Promise((resolve, reject) => {
+    const args = ffmpegArgs(filePath, time, mode, duration, out, useHw);
+    logLine('[ffmpeg] ' + (mode === 'gif' ? 'GIF' : '截图') + ' ' + args.join(' '));
+    const child = spawn(found.path, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    child.stderr && child.stderr.on('data', d => { err += d.toString().slice(0, 2000); });
+    let done = false;
+    const timer = setTimeout(() => { if (!done) { done = true; child.kill(); reject(new Error('ffmpeg 超时')); } }, 120000);
+    child.on('error', (er) => { if (!done) { done = true; clearTimeout(timer); reject(er); } });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (done) return;
+      done = true;
+      if (code === 0 && fs.existsSync(out)) resolve(out);
+      else reject(new Error('ffmpeg 失败（退出码 ' + code + '）：' + err.slice(-300)));
+    });
+  });
+  try {
+    await run(!!hwaccel);
+  } catch (er) {
+    if (hwaccel) {
+      logLine('[ffmpeg] 硬件解码失败，降级软解重试：' + er.message);
+      await run(false);   // 自动降级
+    } else throw er;
+  }
+  return { url: fileUrl(out), path: out, mode: mode === 'gif' ? 'gif' : 'shot' };
+});
+
+// ---------- FFmpeg 实时转码流：浏览器放不了的格式 → fMP4 边下边播 ----------
+// 一个本地 HTTP 服务把 FFmpeg stdout 的 fragmented MP4 流喂给 <video>；
+// 编码优先调用显卡（NVENC / QSV / AMF），不可用再降级，解码优先 GPU（D3D11VA/NVDEC）。
+let streamServer = null, streamPort = 0, streamSession = null;
+let encoderCache = new Map();   // ffmpeg.exe 路径 → 探测结果
+let streamMetaCache = new Map(); // exe|文件 → { duration, width, decode }（seek 时复用，避免反复探测）
+let streamSeq = 0;              // 每次开流生成唯一 URL，杜绝旧连接抢走新会话
+
+// 异步跑探测命令：绝不在主进程用 spawnSync 阻塞窗口首帧绘制（否则新播放器会先白一下）
+function runProbe(bin, args, timeout = 15000) {
+  return new Promise((resolve) => {
+    let out = '', err = '', done = false;
+    let child;
+    try { child = spawn(bin, args, { windowsHide: true }); } catch (e) {
+      return resolve({ status: -1, stdout: '', stderr: e.message });
+    }
+    const t = setTimeout(() => {
+      if (done) return; done = true;
+      try { child.kill(); } catch {}
+      resolve({ status: -1, stdout: out, stderr: err });
+    }, timeout);
+    child.stdout && child.stdout.on('data', d => { out += d.toString(); });
+    child.stderr && child.stderr.on('data', d => { err += d.toString(); });
+    child.on('error', e => { err += e.message; });
+    child.on('close', code => {
+      if (done) return; done = true; clearTimeout(t);
+      resolve({ status: code, stdout: out, stderr: err });
+    });
+  });
+}
+
+// 从 NVENC 的报错里读出「需要 / 当前」的 CUDA API 版本与最低驱动版本，用于提示用户升级驱动
+function parseDriverIssue(err) {
+  if (!/minimum required Nvidia driver|required nvenc API version/i.test(err)) return null;
+  const api = /Required:\s*([\d.]+)\s+Found:\s*([\d.]+)/i.exec(err);
+  const drv = /minimum required Nvidia driver for nvenc is\s*([\d.]+)/i.exec(err);
+  return {
+    outdated: true,
+    vendor: 'NVIDIA',
+    apiRequired: api ? api[1] : '',
+    apiFound: api ? api[2] : '',
+    driverMin: drv ? drv[1] : '610.00',
+    hint: `检测到 NVIDIA 显卡，但驱动版本过低，NVENC 显卡编码未启用` +
+      (api ? `（NVENC API 需要 ${api[1]}，当前 ${api[2]}）` : '') +
+      `。请更新到 ${drv ? drv[1] : '610.00'} 或更新版本的 NVIDIA 驱动后重启应用，即可启用全程显卡编解码，明显降低 CPU 占用。`
+  };
+}
+
+function probeEncoder(exe) {
+  if (encoderCache.has(exe)) return encoderCache.get(exe);   // 缓存里可能是 Promise，await 都能拿到结果
+  const p = probeEncoderAsync(exe);
+  encoderCache.set(exe, p);
+  return p;
+}
+
+async function probeEncoderAsync(exe) {
+  const candidates = [
+    { enc: 'h264_nvenc', label: 'NVIDIA NVENC（显卡编码）', gpu: true, args: ['-preset', 'p4', '-b:v', '8M'] },
+    { enc: 'h264_qsv', label: 'Intel QSV（显卡编码）', gpu: true, args: ['-b:v', '8M'] },
+    { enc: 'h264_amf', label: 'AMD AMF（显卡编码）', gpu: true, args: ['-b:v', '8M'] },
+    { enc: 'h264_mf', label: 'Windows MediaFoundation', gpu: false, args: ['-b:v', '8M'] }
+  ];
+  const notes = [];
+  let pick = null, driver = null;
+  for (const c of candidates) {
+    const r = await runProbe(exe, [
+      '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25',
+      '-t', '0.2', '-c:v', c.enc, ...c.args, '-f', 'null', '-'
+    ]);
+    const err = String(r.stderr || '').trim();
+    if (r.status === 0 && !/Error|not support|Cannot|Invalid/i.test(err)) { pick = c; break; }
+    if (c.enc === 'h264_nvenc') driver = parseDriverIssue(err);
+    notes.push(c.label + '：' + (err.split('\n')[0] || '不可用').slice(0, 110));
+  }
+  const result = pick
+    ? { encoder: pick.enc, label: pick.label, gpu: pick.gpu, args: pick.args, notes, driver }
+    : { encoder: 'libx264', label: 'CPU 软编 libx264', gpu: false, args: [], notes, driver };
+  encoderCache.set(exe, result);
+  logLine('[stream] 编码器探测 → ' + result.label + (result.driver ? ' | 驱动过低需升级' : '') + (notes.length ? ' | ' + notes.join(' | ') : ''));
+  return result;
+}
+
+// 用真实文件试解码 0.2 秒，确认 GPU 解码可用（避免开播后才失败）
+async function probeDecoder(exe, file, start) {
+  const tries = isWin ? ['d3d11va', 'cuda', 'dxva2'] : ['vaapi'];
+  for (const hw of tries) {
+    const r = await runProbe(exe, [
+      '-hide_banner', '-loglevel', 'error', '-hwaccel', hw, '-ss', String(Math.max(0, start || 0)),
+      '-i', file, '-t', '0.2', '-f', 'null', '-'
+    ], 20000);
+    if (r.status === 0 && !/Error|not support|Cannot|Invalid/i.test(String(r.stderr || ''))) return hw;
+  }
+  return '';   // 软解
+}
+
+async function probeDuration(exe, file) {
+  const probeExe = path.join(path.dirname(exe), isWin ? 'ffprobe.exe' : 'ffprobe');
+  let r = fs.existsSync(probeExe)
+    ? await runProbe(probeExe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file], 10000)
+    : { status: 1, stdout: '' };
+  let d = parseFloat(String(r.stdout || '').trim());
+  if (!isFinite(d) || d <= 0) {
+    r = await runProbe(exe, ['-hide_banner', '-i', file], 10000);
+    const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(r.stderr || ''));
+    if (m) d = (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]);
+  }
+  return isFinite(d) && d > 0 ? d : 0;
+}
+
+async function probeWidth(exe, file) {
+  const probeExe = path.join(path.dirname(exe), isWin ? 'ffprobe.exe' : 'ffprobe');
+  if (!fs.existsSync(probeExe)) return 0;
+  const r = await runProbe(probeExe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width', '-of', 'default=nw=1:nk=1', file], 10000);
+  return parseInt(String(r.stdout || '').trim(), 10) || 0;
+}
+
+function streamArgs(sess) {
+  const { filePath, startTime, hw, width } = sess;
+  const a = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
+  if (hw.decode) a.push('-hwaccel', hw.decode);
+  a.push('-ss', String(Math.max(0, startTime || 0)), '-i', filePath);
+  a.push('-map', '0:v:0', '-map', '0:a?');
+  a.push('-c:v', hw.encoder, ...hw.args);
+  if (hw.encoder === 'libx264') a.push('-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '26');
+  const maxW = hw.gpu ? 1920 : 1280;   // 4K 片源降分辨率，实时转码更稳、CPU 压力更小
+  if (width > maxW) a.push('-vf', `scale=${maxW}:-2`);
+  a.push('-c:a', 'aac', '-b:a', '128k', '-ac', '2');
+  a.push('-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '1000000', '-y', 'pipe:1');
+  return a;
+}
+
+function stopStream() {
+  const s = streamSession;
+  streamSession = null;
+  if (!s) return;
+  s.stopped = true;
+  // 先断开管道再结束响应，否则 seek/换片时 FFmpeg 仍往已 end 的 res 写，触发 ERR_STREAM_WRITE_AFTER_END
+  try { if (s.res) s.res.on('error', () => {}); } catch {}
+  try { if (s.child && s.child.stdout && s.res) s.child.stdout.unpipe(s.res); } catch {}
+  try { if (s.child && !s.child.killed) s.child.kill(); } catch {}
+  try { if (s.res && !s.res.writableEnded) s.res.end(); } catch {}
+}
+
+function startStreamProcess(sess) {
+  const found = resolveFfmpeg();
+  const args = streamArgs(sess);
+  logLine('[stream] ' + sess.hw.encoder + (sess.hw.decode ? ' + GPU解码 ' + sess.hw.decode : '') + ' | ' + args.join(' '));
+  const child = spawn(found.path, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  sess.child = child;
+  let err = '';
+  if (sess.res) sess.res.on('error', () => {});
+  child.stderr && child.stderr.on('data', d => { err = (err + d.toString()).slice(-2000); });
+  if (child.stdout) {
+    child.stdout.on('error', () => {});
+    if (sess.res) child.stdout.pipe(sess.res, { end: false });
+  }
+  child.stdout && child.stdout.on('end', () => { try { sess.res && sess.res.end(); } catch {} });
+  child.on('error', (e) => { logLine('[stream] ffmpeg 启动失败 ' + e.message); try { sess.res && sess.res.end(); } catch {} });
+  child.on('close', (code) => {
+    try { sess.res && !sess.res.writableEnded && sess.res.end(); } catch {}
+    if (!sess.stopped && code !== 0) logLine('[stream] ffmpeg 退出 code=' + code + ' ' + err.slice(-300));
+  });
+}
+
+function ensureStreamServer() {
+  if (streamServer) return Promise.resolve(streamPort);
+  return new Promise((resolve, reject) => {
+    const s = http.createServer((req, res) => {
+      let pathname = '';
+      try { pathname = new URL(req.url, 'http://127.0.0.1').pathname; } catch {}
+      const sess = streamSession;
+      // 每次开流/seek 用唯一 URL：老的、迟到的、重试的请求永远匹配不到新会话
+      if (!sess || sess.stopped || pathname !== sess.path) { res.writeHead(503); return res.end('no active stream'); }
+      res.on('error', () => {});
+      if (sess.consumed) {
+        // 同一会话的重复请求（浏览器重试/预取）：干净地重启一次，保证 fMP4 从头开始
+        try { if (sess.child && sess.child.stdout && sess.res) sess.child.stdout.unpipe(sess.res); } catch {}
+        try { if (sess.child && !sess.child.killed) sess.child.kill(); } catch {}
+        try { if (sess.res && !sess.res.writableEnded) sess.res.end(); } catch {}
+        sess.child = null;
+      }
+      sess.consumed = true;
+      sess.res = res;
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4', 'Cache-Control': 'no-store', 'Connection': 'close', 'Accept-Ranges': 'none'
+      });
+      startStreamProcess(sess);
+      req.on('close', () => { /* 换片/seek 由 stream:start 统一停流 */ });
+    });
+    s.on('error', reject);
+    s.listen(0, '127.0.0.1', () => { streamServer = s; streamPort = s.address().port; resolve(streamPort); });
+  });
+}
+
+// 开流（含 seek）：停旧流 → 探测 → 起服务 → 返回 URL。渲染层把 URL 塞给 <video>
+ipcMain.handle('stream:start', async (e, payload) => {
+  const { filePath, startTime } = payload || {};
+  if (!filePath || !fs.existsSync(filePath)) throw new Error('找不到视频文件：' + filePath);
+  const found = resolveFfmpeg();
+  if (!found) throw new Error('未找到 ffmpeg，请到「设置 → FFmpeg」指定或一键下载');
+  stopStream();
+  const hw = await probeEncoder(found.path);
+  // 探测结果按「ffmpeg + 文件」缓存：seek 不再重复跑 ffprobe / 试解码，明显缩短换流空窗
+  const mk = found.path + '|' + filePath;
+  let meta = streamMetaCache.get(mk);
+  if (!meta) {
+    // 三项并行，且全程异步不阻塞主进程绘制新窗口首帧
+    const [duration, width, decode] = await Promise.all([
+      probeDuration(found.path, filePath),
+      probeWidth(found.path, filePath),
+      probeDecoder(found.path, filePath, startTime)
+    ]);
+    meta = { duration, width, decode };
+    streamMetaCache.set(mk, meta);
+    if (streamMetaCache.size > 200) streamMetaCache.delete(streamMetaCache.keys().next().value);
+  }
+  const seq = ++streamSeq;
+  const sess = {
+    seq, path: `/stream/${seq}.mp4`,
+    filePath, startTime: Math.max(0, Number(startTime) || 0),
+    hw: { ...hw, decode: meta.decode },
+    duration: meta.duration,
+    width: meta.width,
+    consumed: false, child: null, res: null, stopped: false
+  };
+  streamSession = sess;
+  const port = await ensureStreamServer();
+  logLine(`[stream] 启动 #${seq} ${path.basename(filePath)} @${sess.startTime}s 时长${sess.duration}s 编码${sess.hw.encoder} 解码${sess.hw.decode || '软解'}`);
+  return {
+    url: `http://127.0.0.1:${port}${sess.path}`,
+    seq,
+    duration: sess.duration, encoder: sess.hw.encoder, label: sess.hw.label,
+    gpu: sess.hw.gpu, decode: sess.hw.decode, notes: sess.hw.notes, driver: sess.hw.driver
+  };
+});
+ipcMain.handle('stream:stop', () => { stopStream(); return true; });
+// 设置页展示当前显卡编码能力（不启动转码）
+ipcMain.handle('stream:status', async () => {
+  const found = resolveFfmpeg();
+  if (!found) return { found: false };
+  const hw = await probeEncoder(found.path);
+  return {
+    found: true, ffmpeg: found.path, encoder: hw.encoder, label: hw.label,
+    gpu: hw.gpu, notes: hw.notes, driver: hw.driver
+  };
+});
+// 更新驱动后点「重新检测」：清缓存重新探测，不必重启整个应用
+ipcMain.handle('stream:recheck', async () => {
+  encoderCache.clear();
+  streamMetaCache.clear();
+  const found = resolveFfmpeg();
+  if (!found) return { found: false };
+  const hw = await probeEncoder(found.path);
+  return { found: true, ffmpeg: found.path, encoder: hw.encoder, label: hw.label, gpu: hw.gpu, notes: hw.notes, driver: hw.driver };
+});
+ipcMain.handle('stream:openDriverPage', async () => {
+  await shell.openExternal('https://www.nvidia.cn/geforce/drivers/');
+  return true;
+});
+
+// ============ 自动更新（GitHub Releases） ============
+const UPDATE_REPO = 'sk20032004/navi-media';
+const UPDATE_REPO_URL = 'https://github.com/' + UPDATE_REPO;
+const UPDATE_RELEASES_URL = UPDATE_REPO_URL + '/releases';
+const UPDATE_API = 'https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest';
+let updateDownload = null;      // { abort }
+let updateSilentDone = false;
+
+function verParts(s) {
+  return String(s || '').replace(/^v/i, '').split(/[.\-_+]/).map(x => parseInt(x, 10) || 0);
+}
+function cmpVer(a, b) {
+  const A = verParts(a), B = verParts(b), n = Math.max(A.length, B.length);
+  for (let i = 0; i < n; i++) { const d = (A[i] || 0) - (B[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  return 0;
+}
+// 用安装包资产名里的真实版本号判断（tag 与版本命名规则可能不一致，例如 v0.12 对应 0.1.2）
+function assetVersion(assets) {
+  const exe = assets.find(a => /^NaviMedia-Setup-[\d.]+\.exe$/i.test(a.name))
+    || assets.find(a => /^NaviMedia-Portable-[\d.]+\.exe$/i.test(a.name))
+    || assets.find(a => /-[\d.]+\.exe$/i.test(a.name));
+  const m = exe && /-([\d.]+)\.exe$/i.exec(exe.name);
+  return m ? m[1] : '';
+}
+function updateSend(channel, payload) {
+  try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload); } catch {}
+}
+async function fetchWithTimeout(url, opts = {}, ms = 15000) {
+  const ctrl = new AbortController();
+  const abortTimer = setTimeout(() => ctrl.abort(), ms);
+  let guardTimer;
+  const guard = new Promise((_, rej) => {
+    guardTimer = setTimeout(() => rej(new Error('请求超时（' + (ms / 1000) + 's），请检查网络或代理')), ms + 1000);
+  });
+  try { return await Promise.race([net.fetch(url, { ...opts, signal: ctrl.signal }), guard]); }
+  finally { clearTimeout(abortTimer); clearTimeout(guardTimer); }
+}
+async function checkUpdate() {
+  const current = app.getVersion();
+  try {
+    // net.fetch 走 Electron 会话，会沿用「设置 → 网络」里配置的代理
+    const res = await fetchWithTimeout(UPDATE_API, {
+      method: 'GET',
+      headers: { 'User-Agent': 'NaviMedia-Updater', 'Accept': 'application/vnd.github+json' }
+    }, 15000);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const r = await res.json();
+    const assets = Array.isArray(r.assets) ? r.assets : [];
+    const version = assetVersion(assets) || String(r.tag_name || '').replace(/^v/i, '');
+    const exe = assets.find(a => /^NaviMedia-Setup-[\d.]+\.exe$/i.test(a.name))
+      || assets.find(a => /\.exe$/i.test(a.name));
+    const info = {
+      version: version || '(未知)',
+      tag: r.tag_name || '',
+      name: r.name || '',
+      published: r.published_at || '',
+      notes: String(r.body || '').slice(0, 3000),
+      pageUrl: r.html_url || UPDATE_RELEASES_URL,
+      asset: exe ? { name: exe.name, size: exe.size || 0, url: exe.browser_download_url } : null
+    };
+    return { ok: true, reachable: true, current, latest: info,
+      hasUpdate: !!(version && exe && cmpVer(version, current) > 0), error: '' };
+  } catch (e) {
+    return { ok: false, reachable: false, current, hasUpdate: false, latest: null,
+      error: String((e && e.message) || e) };
+  }
+}
+ipcMain.handle('update:check', () => checkUpdate());
+ipcMain.handle('update:openRepo', async () => { await shell.openExternal(UPDATE_REPO_URL); return true; });
+ipcMain.handle('update:openReleases', async () => { await shell.openExternal(UPDATE_RELEASES_URL); return true; });
+ipcMain.handle('app:info', () => ({ version: app.getVersion(), repo: UPDATE_REPO_URL }));
+
+// 流式下载安装包，按 content-length 推送进度（受代理配置控制）
+ipcMain.handle('update:download', async (e, asset) => {
+  if (!asset || !asset.url) return { ok: false, error: '没有可下载的安装包' };
+  if (updateDownload) return { ok: false, error: '已有下载任务正在进行' };
+  const name = String(asset.name || 'NaviMedia-Setup.exe').replace(/[\\/:*?"<>|]/g, '_');
+  const dir = path.join(app.getPath('userData'), 'updates');
+  await fsp.mkdir(dir, { recursive: true });
+  const out = path.join(dir, name);
+  const ctrl = new AbortController();
+  updateDownload = { abort: () => ctrl.abort() };
+  const send = (p) => updateSend('update:progress', p);
+  let fd = null;
+  try {
+    const res = await net.fetch(asset.url, {
+      method: 'GET', signal: ctrl.signal,
+      headers: { 'User-Agent': 'NaviMedia-Updater', 'Accept': 'application/octet-stream' }
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = Number(res.headers.get('content-length')) || asset.size || 0;
+    fd = await fsp.open(out, 'w');
+    const body = res.body;
+    let loaded = 0, lastBytes = 0, lastAt = 0;
+    if (body && typeof body.getReader === 'function') {
+      const reader = body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        await fd.write(buf);
+        loaded += buf.length;
+        const now = Date.now();
+        if (loaded - lastBytes > 512 * 1024 || now - lastAt > 200) {
+          lastBytes = loaded; lastAt = now;
+          send({ phase: 'downloading', loaded, total,
+            percent: total ? Math.min(99, Math.round(loaded / total * 100)) : 0 });
+        }
+      }
+    } else {
+      const buf = Buffer.from(await res.arrayBuffer());
+      await fd.write(buf);
+      loaded = buf.length;
+    }
+    await fd.close(); fd = null;
+    send({ phase: 'done', loaded, total: total || loaded, percent: 100 });
+    logLine('[update] 下载完成 ' + out + ' (' + loaded + ' bytes)');
+    return { ok: true, filePath: out, size: loaded };
+  } catch (err) {
+    if (fd) { try { await fd.close(); } catch {} }
+    const msg = String((err && err.message) || err);
+    send({ phase: 'error', error: msg });
+    logLine('[update] 下载失败: ' + msg);
+    return { ok: false, error: msg };
+  } finally {
+    updateDownload = null;
+  }
+});
+ipcMain.handle('update:cancel', () => {
+  if (updateDownload) { updateDownload.abort(); return true; }
+  return false;
+});
+// 启动安装程序并结束自身：NSIS 安装器会检测并结束仍在运行的 NaviMedia.exe
+ipcMain.handle('update:install', async (e, filePath) => {
+  if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: '安装包不存在' };
+  try {
+    logLine('[update] 启动安装程序并退出: ' + filePath);
+    stopStream();
+    stopWatchers();
+    const child = spawn(filePath, [], { detached: true, stdio: 'ignore', windowsHide: false });
+    child.on('error', (err) => logLine('[update] 安装程序启动失败: ' + err.message));
+    child.unref();
+    setTimeout(() => app.exit(0), 400);
+    return { ok: true };
+  } catch (err) { return { ok: false, error: String(err.message || err) }; }
+});
+// 启动后静默检查：只有「确实有更新」才提示；网络不可达不打扰用户（写日志）
+async function silentUpdateCheck() {
+  if (updateSilentDone) return;
+  updateSilentDone = true;
+  const r = await checkUpdate();
+  if (r.ok && r.hasUpdate) {
+    logLine('[update] 发现新版本 ' + r.latest.version + '（当前 ' + r.current + '）');
+    updateSend('update:available', r);
+  } else if (!r.ok) {
+    logLine('[update] 静默检查未连通 GitHub: ' + r.error);
+  } else {
+    logLine('[update] 已是最新版本 ' + r.current);
+  }
+}
+
 // ---------- 启动 ----------
 app.whenReady().then(async () => {
   logLine('[data] 程序数据目录: ' + dataDir());
@@ -1585,6 +2337,8 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
+  stopStream();
+  if (streamServer) { try { streamServer.close(); } catch {} streamServer = null; }
   stopWatchers();
   if (auxBrowser && !auxBrowser.isDestroyed()) auxBrowser.destroy();
   app.quit();

@@ -22,6 +22,18 @@
 <img width="972" height="675" alt="setting" src="https://github.com/user-attachments/assets/ef74584e-958c-46fc-b2f1-fcb69cda5e9e" />
 <img width="1360" height="864" alt="demo2" src="https://github.com/user-attachments/assets/5718b862-5580-4f60-9e57-237183faade3" />
 
+## 更新日志
+
+### v0.2（版本号 0.2.0）
+
+- **首页**：仿群晖 VideoStation 的轮播横幅；「最近添加」横排支持滚轮横向浏览
+- **详情页**：改为图集 + 信息布局，图片完整显示不裁切，图集滚轮切图
+- **独立播放器窗口**：Windows 风格标题栏与控制栏；字幕可手动加载、上下集切换、↑↓ 调音量、全屏自动收起控制栏
+- **截图 / GIF**：FFmpeg 按当前播放时间抽帧或合成 GIF，结果自动加入详情图集
+- **实时转码播放**：mkv / avi / wmv 等非兼容格式直接在应用内播放；自动探测 NVENC / QSV / AMF 显卡编码与 GPU 解码，驱动过低时提示更新
+- **自动更新**：关于页可检查更新并下载安装；启动时静默检查，网络不可达时引导开启代理或手动下载
+- **其它**：设置侧栏「解码」分类、侧栏按钮样式统一、自定义播放器接管后不再提供截图/GIF、进度条跳转与开播白闪修复
+
 ## 下载安装
 
 到 [Releases](../../releases) 页面下载：

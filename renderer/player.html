@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' cover: wallpaper: https: data:; media-src 'self' file: blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>媒体播放器</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    /* 独立窗口：浮层铺满整个窗口，视频区随窗口自由缩放/最大化 */
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #141417; }
+    body.player-body { height: 100vh; width: 100vw; }
+    /* 仿 Windows 11 媒体播放器：四角圆角 + 柔和投影（未开启透明窗口，避免影响视频渲染） */
+    .player-overlay {
+      position: fixed; inset: 6px; z-index: 1; background: #000;
+      border-radius: 10px; overflow: hidden;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.78), 0 0 0 1px rgba(255,255,255,0.07);
+    }
+    /* 最大化 / 全屏时铺满，不留圆角与阴影 */
+    body.win-max .player-overlay,
+    body.win-fs .player-overlay { inset: 0; border-radius: 0; box-shadow: none; }
+    .player-stage { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
+    /* Windows 风格窄标题栏：实色不透明，叠加在画面顶部（可拖动窗口） */
+    .player-titlebar {
+      position: absolute; top: 0; left: 0; right: 0; z-index: 6; height: 32px;
+      padding: 0 4px 0 12px; background: #1f1f1f;
+      -webkit-app-region: drag;
+    }
+    .player-titlebar .ptb-btn { -webkit-app-region: no-drag; height: 32px; }
+    .player-titlebar .ptb-btn:hover { background: rgba(255,255,255,0.12); }
+    .player-titlebar .ptb-close:hover { background: #c42b1c; color: #fff; }
+    /* 浏览器无法内嵌播放时：窗口收缩成小对话框，面板直接铺满，不再是一大片黑底 */
+    body.win-fallback .player-overlay { background: #202023; }
+    /* stage 隐藏后仍有可拖动/最小化/关闭的标题栏 */
+    .player-titlebar-fb { display: none; }
+    body.win-fallback .player-titlebar-fb { display: flex; }
+    body.win-fallback .player-fallback {
+      width: 100%; max-width: none; margin: 0; box-sizing: border-box;
+      padding: 40px 26px 14px; background: transparent; box-shadow: none; border-radius: 0;
+    }
+    body.win-fallback .player-fallback h2 { font-size: 16px; margin-bottom: 6px; }
+    body.win-fallback .pf-desc { font-size: 12.5px; margin-bottom: 10px; }
+    body.win-fallback .pf-row { margin-bottom: 10px; }
+    .pf-file {
+      font-size: 11.5px; color: #9a9a9a; margin: -2px 0 12px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    /* 首帧遮罩：视频表面在第一帧真正呈现前可能短暂露出白色，先盖一层纯黑 */
+    .player-boot {
+      position: absolute; inset: 0; z-index: 1; background: #000;
+      pointer-events: none;
+    }
+    .player-boot.hidden { display: none; }
+    /* 音量变化的瞬时提示 */
+    .player-vol-tip {
+      position: absolute; right: 22px; bottom: 96px; z-index: 6;
+      background: rgba(0,0,0,0.78); color: #fff; font-size: 13px;
+      padding: 8px 14px; border-radius: 8px; pointer-events: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .player-vol-tip.hidden { display: none; }
+    /* 片名悬浮在视频左上角 */
+    .player-title-float {
+      position: absolute; top: 42px; left: 20px; z-index: 5;
+      max-width: min(70%, 720px); padding: 6px 14px;
+      background: linear-gradient(to right, rgba(0,0,0,0.62), rgba(0,0,0,0));
+      color: #fff; font-size: 14px; font-weight: 500; line-height: 1.4;
+      text-shadow: 0 1px 4px #000; border-radius: 4px;
+      pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    /* 全屏：控制栏/标题栏自动隐藏，鼠标移动时浮现 */
+    .player-stage .player-controls, .player-stage .player-titlebar {
+      transition: opacity .28s ease, transform .28s ease;
+    }
+    .player-stage:fullscreen .player-controls {
+      transform: translateY(105%); opacity: 0; pointer-events: none;
+    }
+    .player-stage:fullscreen .player-titlebar {
+      transform: translateY(-105%); opacity: 0; pointer-events: none;
+    }
+    .player-stage:fullscreen.fs-show .player-controls,
+    .player-stage:fullscreen.fs-show .player-titlebar {
+      transform: none; opacity: 1; pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="player-body" data-theme="dark">
+  <div class="player-overlay" id="playerOverlay">
+    <div class="player-stage" id="playerStage">
+      <video id="playerVideo" playsinline webkit-playsinline preload="metadata"></video>
+      <div class="player-boot" id="playerBoot"></div>
+      <div class="player-subtitle hidden" id="playerSubtitle"></div>
+      <div class="player-ep-tip hidden" id="playerEpTip"></div>
+      <div class="player-loading hidden" id="playerLoading">载入中…</div>
+      <!-- 片名：悬浮在视频左上角 -->
+      <div class="player-title-float" id="playerTitle"></div>
+      <!-- Windows 风格标题栏（可拖动窗口） -->
+      <div class="player-titlebar">
+        <span class="ptb-dot"></span>
+        <span class="player-titlebar-name" id="playerBarName">媒体播放器</span>
+        <span class="player-titlebar-spacer"></span>
+        <button class="ptb-btn" id="playerMin" title="最小化">—</button>
+        <button class="ptb-btn" id="playerMax" title="最大化/还原">□</button>
+        <button class="ptb-btn ptb-close" id="playerClose" title="关闭播放器">✕</button>
+      </div>
+      <!-- 底部控制区 -->
+      <div class="player-controls" id="playerControls">
+        <div class="player-progress">
+          <span class="player-time" id="playerTimeCur">0:00:00</span>
+          <input type="range" id="playerSeek" min="0" max="100" value="0" step="0.1" title="播放进度">
+          <span class="player-time" id="playerTimeDur">0:00:00</span>
+        </div>
+        <div class="player-bar">
+          <div class="player-bar-left"></div>
+          <div class="player-bar-center">
+            <button class="pbtn-round pbtn-ep" id="playerPrev" title="上一集（PageUp）">⏮</button>
+            <button class="pbtn-round" id="playerBack5" title="后退 5 秒（←）">↺</button>
+            <button class="pbtn-round pbtn-play" id="playerToggle" title="播放/暂停（空格）">
+              <svg class="pi pi-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 7.4 17 12 9.2 16.6Z" fill="#fff" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg>
+              <svg class="pi pi-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.6 8v8M14.4 8v8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>
+            </button>
+            <button class="pbtn-round" id="playerFwd5" title="前进 5 秒（→）">↻</button>
+            <button class="pbtn-round pbtn-ep" id="playerNext" title="下一集（PageDown）">⏭</button>
+          </div>
+          <div class="player-bar-right">
+            <div class="player-sub">
+              <button class="pbtn-round" id="playerSub" title="字幕（S 键快速开关）">字</button>
+              <div class="player-sub-menu hidden" id="playerSubMenu">
+                <div class="psm-title">字幕</div>
+                <button class="psm-item" id="psmOff">关</button>
+                <button class="psm-item" id="psmAuto">自动（同名文件）</button>
+                <div class="psm-sep"></div>
+                <button class="psm-item" id="psmPick">选择字幕文件…</button>
+                <div class="psm-hint" id="psmCur">未加载字幕</div>
+              </div>
+            </div>
+            <button class="pbtn-round" id="playerShot" title="截取当前画面加入详情图集">▣</button>
+            <div class="player-gif">
+              <button class="pbtn-round" id="playerGif" title="从当前位置制作 GIF 加入详情图集">GIF</button>
+              <div class="player-gif-menu hidden" id="playerGifMenu">
+                <div class="pgm-title">截取时长</div>
+                <button class="pgm-item" data-dur="3">3 秒</button>
+                <button class="pgm-item" data-dur="5">5 秒</button>
+                <button class="pgm-item" data-dur="8">8 秒</button>
+                <button class="pgm-item" data-dur="10">10 秒</button>
+              </div>
+            </div>
+            <div class="player-vol-wrap" title="音量">
+              <button class="pbtn-round" id="playerMute" title="静音/取消">🔊</button>
+              <input type="range" class="player-vol" id="playerVol" min="0" max="1" value="1" step="0.05" title="音量">
+            </div>
+            <button class="pbtn-round" id="playerFull" title="全屏/退出全屏">⛶</button>
+          </div>
+        </div>
+      </div>
+      <div class="player-vol-tip hidden" id="playerVolTip">🔊 100%</div>
+      <div class="player-toast hidden" id="playerToast"></div>
+    </div>
+    <!-- 兜底小窗口专用标题栏（stage 隐藏时仍可拖动/最小化/关闭） -->
+    <div class="player-titlebar player-titlebar-fb">
+      <span class="ptb-dot"></span>
+      <span class="player-titlebar-name">外部播放器模式</span>
+      <span class="player-titlebar-spacer"></span>
+      <button class="ptb-btn" id="playerFbMin" title="最小化">—</button>
+      <button class="ptb-btn ptb-close" id="playerFbClose" title="关闭">✕</button>
+    </div>
+    <!-- 非 mp4 兜底：外部播放器 + 时间点输入 -->
+    <div class="player-fallback hidden" id="playerFallback">
+      <h2>外部播放器模式</h2>
+      <p class="pf-desc">浏览器无法直接解码这个视频，已经交给外部播放器播放，看片请切到外部播放器窗口。这里只用来在指定时间点截图 / 做 GIF。</p>
+      <div class="pf-file" id="pfFile"></div>
+      <div class="pf-row">
+        <label>时间点（秒 或 00:01:23）</label>
+        <input type="text" id="pfTime" placeholder="例如 65 或 00:01:05" value="0">
+      </div>
+      <div class="pf-row">
+        <label>GIF 时长</label>
+        <select id="pfDur"><option>3</option><option selected>5</option><option>8</option><option>10</option></select>
+      </div>
+      <div class="pf-actions">
+        <button class="btn primary" id="pfShot">截图加入详情</button>
+        <button class="btn" id="pfGif">GIF 加入详情</button>
+        <button class="btn" id="playerFallbackClose">关闭</button>
+      </div>
+      <div class="pf-hint" id="pfHint"></div>
+    </div>
+  </div>
+  <script src="player-window.js"></script>
+</body>
+</html>

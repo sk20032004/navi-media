@@ -13,13 +13,12 @@
 
   <!-- 顶栏 -->
   <header id="titlebar">
-    <div class="tb-left">
+    <div class="tb-left" id="tbBrand" title="点击最大化 / 还原">
       <span class="logo">🎬</span>
       <span class="app-title" data-i18n="appTitle">我的影音库</span>
     </div>
     <input id="searchInput" type="text" data-i18n-ph="searchPh" placeholder="搜索片名 / 番号 / 演员 / 分类 / 标签...">
     <div class="tb-right">
-      <button id="btnSettings" class="btn icon" title="设置">⚙</button>
       <span class="win-btns">
         <button id="winMin">─</button>
         <button id="winMax">□</button>
@@ -34,6 +33,7 @@
       <div class="side-item active" data-filter="home"><span>🏠</span> <span data-i18n="home">首页</span></div>
       <div class="side-item" data-filter="all"><span>🎞</span> <span data-i18n="allVideos">全部视频</span> <em id="countAll">0</em></div>
       <div class="side-item" data-filter="fav"><span>❤</span> <span data-i18n="myFavorites">我的收藏</span> <em id="countFav">0</em></div>
+      <div class="side-item" data-filter="recent"><span>🕘</span> <span data-i18n="recentlyAdded">最近添加</span> <em id="countRecent">0</em></div>
       <div class="side-item" data-filter="failed"><span>❗</span> <span data-i18n="scrapeFailed">刮削失败</span> <em id="countFailed">0</em></div>
       <div class="side-item" data-filter="trash"><span>🗑</span> <span data-i18n="trash">回收站</span> <em id="countTrash">0</em></div>
       <div class="side-sep" data-i18n="categories">分类</div>
@@ -51,6 +51,7 @@
           <div class="sp-row"><span class="sp-spin">◐</span><span class="sp-text" id="spText" data-i18n="preparing">准备中...</span></div>
           <div class="sp-bar"><i id="spBar"></i></div>
         </div>
+        <button class="side-btn" id="btnSettings" title="设置"><span aria-hidden="true">⚙ </span><span data-i18n="settingsTitle">设置</span></button>
       </div>
     </aside>
 
@@ -61,9 +62,22 @@
         <div class="hero-track" id="heroTrack"></div>
         <button class="hero-arrow prev" id="heroPrev" title="上一个">‹</button>
         <button class="hero-arrow next" id="heroNext" title="下一个">›</button>
-        <div class="hero-dots" id="heroDots"></div>
+        <div class="hero-counter" id="heroCounter"></div>
       </div>
+      <div class="hero-strips hidden" id="heroStrips"></div>
       <div class="search-info hidden" id="searchInfo"></div>
+      <div class="filter-bar hidden" id="filterBar">
+        <div class="filter-field"><span data-i18n="filterFav">收藏评分</span><div id="fltFav" class="filter-select"></div></div>
+        <div class="filter-field"><span data-i18n="filterWatched">浏览状态</span><div id="fltWatched" class="filter-select"></div></div>
+        <div class="filter-field"><span data-i18n="filterImage">图片</span><div id="fltImage" class="filter-select"></div></div>
+        <div class="filter-field"><span data-i18n="filterCategory">分类</span><div id="fltCategory" class="filter-select"></div></div>
+        <div class="filter-field"><span data-i18n="filterTag">标签</span><div id="fltTag" class="filter-select"></div></div>
+        <div class="filter-field"><span data-i18n="filterSort">排序</span><div id="fltSort" class="filter-select"></div></div>
+        <div class="filter-bar-right">
+          <span class="filter-count" id="filterCount"></span>
+          <button class="btn filter-reset" id="btnResetFilters" data-i18n="filterReset">重置筛选</button>
+        </div>
+      </div>
       <div id="grid"></div>
       <div class="pager hidden" id="pager">
         <button class="btn pg-btn" id="pgPrev" data-i18n="prevPage">‹ 上一页</button>
@@ -100,49 +114,156 @@
   </div>
 
   <div class="modal hidden" id="detailModal">
-    <div class="modal-card wide">
+    <div class="modal-card detail-card">
       <button class="modal-close" data-close="detailModal">✕</button>
-      <div class="detail-layout">
-        <div class="detail-left">
-          <div class="detail-gallery">
-            <div class="detail-poster">
-              <img id="dCover" alt="">
-              <button class="cover-edit" id="btnSetCover" type="button" title="选择本地图片并按封面比例裁切后作为封面">🖼 更换封面</button>
-            </div>
-            <div class="detail-previews" id="dPreviews"></div>
-            <button class="gallery-add" id="btnAddImage" type="button">＋ 添加图片</button>
+      <div class="detail2-topbar">
+        <button class="detail2-back" id="dBack" type="button">‹ 返回</button>
+        <span class="detail2-topbar-title">影片详情</span>
+      </div>
+      <div class="detail2-layout">
+        <!-- 左：剧照轮播 + 缩略图条（Local Media Manager 风格） -->
+        <div class="detail2-left">
+          <div class="detail2-stage">
+            <div class="detail2-bgblur" id="dStageBlur"></div>
+            <img id="dCover" alt="">
+            <button class="detail2-nav prev" id="dGalPrev" type="button" title="上一张">‹</button>
+            <button class="detail2-nav next" id="dGalNext" type="button" title="下一张">›</button>
+            <span class="detail2-count" id="dGalCount"></span>
+            <button class="detail2-editcover" id="btnSetCover" type="button" title="选择本地图片并按封面比例裁切后作为封面">🖼 更换封面</button>
           </div>
-          <button class="gallery-fav" id="dFav" type="button" title="收藏"><span class="fi">♡</span>加入收藏</button>
+          <div class="detail2-tabbar">
+            <button class="detail2-tab on" id="dTabAll" type="button">全部 <b id="dGalTotal"></b></button>
+            <button class="detail2-tab" id="dTabCover" type="button">封面</button>
+            <button class="detail2-tab" id="dTabShots" type="button">剧照</button>
+            <span class="detail2-hint">点击大图进入编辑</span>
+          </div>
+          <div class="detail2-thumbs" id="dPreviews"></div>
+          <div class="detail2-tools">
+            <button class="btn tiny" id="btnAddImage" type="button">＋ 添加图片</button>
+            <button class="detail2-fav" id="dFav" type="button" title="收藏"><span class="fi">♡</span>加入收藏</button>
+          </div>
         </div>
-        <div class="detail-info">
-          <h2 id="dTitle">标题</h2>
-          <p class="d-path" id="dPath"></p>
-          <div class="d-synopsis" id="dSynopsis" style="display:none"></div>
-          <label>标题<br><input id="fTitle" type="text"></label>
-          <div class="row">
-            <label>番号<br><input id="fCode" type="text"></label>
-            <label>日期<br><input id="fDate" type="text" placeholder="2025-01-01"></label>
+        <!-- 右：只读资料（默认）+ 编辑表单（切换显示），所有原 ID 保留 -->
+        <div class="detail2-right">
+          <div class="detail2-view" id="dViewPanel">
+            <div class="detail2-title"><h2 id="dTitle">标题</h2><span class="detail2-code" id="dCode"></span></div>
+            <p class="detail2-path" id="dPath"></p>
+            <div class="detail2-actors" id="dActors"></div>
+            <div class="alias-hint hidden" id="dActressAlias"></div>
+            <div class="detail2-fields" id="dFields"></div>
+            <div class="detail2-tags" id="dTags"></div>
+            <div class="d-synopsis" id="dSynopsis" style="display:none"></div>
+            <div class="detail2-source" id="dSource"></div>
           </div>
-          <label>演员（逗号分隔）<br><input id="fActresses" type="text"></label>
-          <div class="alias-hint hidden" id="dActressAlias"></div>
-          <label>分类（在主界面左侧「＋ 添加分类」里维护）<br><select id="fCategory"></select></label>
-          <div class="field-label">标签（回车添加，点 × 删除；下方为历史标签，点击加入）</div>
-          <div class="tag-editor" id="tagEditor">
-            <div class="tag-chips" id="tagChips"></div>
-            <input id="fTagInput" type="text" placeholder="输入新标签..." autocomplete="off">
-            <div class="tag-history hidden" id="tagHistory"></div>
+          <div class="detail2-edit hidden" id="dEditPanel">
+            <label>标题<br><input id="fTitle" type="text"></label>
+            <div class="row">
+              <label>番号<br><input id="fCode" type="text"></label>
+              <label>日期<br><input id="fDate" type="text" placeholder="2025-01-01"></label>
+            </div>
+            <label>演员（逗号分隔）<br><input id="fActresses" type="text"></label>
+            <label>分类（在主界面左侧「＋ 添加分类」里维护）<br><select id="fCategory"></select></label>
+            <div class="field-label">标签（回车添加，点 × 删除；下方为历史标签，点击加入）</div>
+            <div class="tag-editor" id="tagEditor">
+              <div class="tag-chips" id="tagChips"></div>
+              <input id="fTagInput" type="text" placeholder="输入新标签..." autocomplete="off">
+              <div class="tag-history hidden" id="tagHistory"></div>
+            </div>
+            <label>封面地址（远程 URL；留空则用左侧封面图）<br><input id="fCover" type="text" placeholder="https://..."></label>
+            <label>评分（0-5）<br><input id="fRating" type="number" min="0" max="5" step="0.5"></label>
+            <div class="btn-row">
+              <button class="btn" id="btnOpenDir">打开所在文件夹</button>
+              <button class="btn" id="btnSaveItem">💾 保存</button>
+              <button class="btn danger" id="btnDeleteItem">删除影片（移到回收站）</button>
+            </div>
           </div>
-          <label>封面地址（远程 URL；留空则用左侧封面图）<br><input id="fCover" type="text" placeholder="https://..."></label>
-          <label>评分（0-5）<br><input id="fRating" type="number" min="0" max="5" step="0.5"></label>
-          <div class="btn-row">
-            <button class="btn primary" id="btnPlay">▶ 播放</button>
-            <button class="btn" id="btnOpenDir">打开所在文件夹</button>
-            <button class="btn accent" id="btnScrape">🔍 刮削</button>
-            <button class="btn" id="btnSaveItem">💾 保存</button>
-            <button class="btn danger" id="btnDeleteItem">删除影片（移到回收站）</button>
+          <div class="detail2-actions">
+            <button class="btn primary" id="btnPlay">▶ 播放影片</button>
+            <button class="btn" id="btnScrape">🔍 刮削</button>
+            <button class="btn" id="dPrevItem">‹ 上一部</button>
+            <button class="btn" id="dNextItem">下一部 ›</button>
+            <button class="btn" id="dEditToggle">✎ 编辑</button>
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 内嵌播放浮层（mp4/H.264 走这里，可看到哪截到哪） -->
+  <div class="player-overlay hidden" id="playerOverlay">
+    <div class="player-stage" id="playerStage">
+      <video id="playerVideo" playsinline webkit-playsinline preload="metadata"></video>
+      <div class="player-subtitle hidden" id="playerSubtitle"></div>
+      <div class="player-ep-tip hidden" id="playerEpTip"></div>
+      <div class="player-loading hidden" id="playerLoading">载入中…</div>
+      <!-- 类 Windows 标题栏 -->
+      <div class="player-titlebar">
+        <span class="ptb-dot"></span>
+        <span class="player-titlebar-name">媒体播放器</span>
+        <span class="player-titlebar-spacer"></span>
+        <button class="ptb-btn" id="playerMin" title="最小化">—</button>
+        <button class="ptb-btn" id="playerMax" title="最大化">□</button>
+        <button class="ptb-btn ptb-close" id="playerClose" title="关闭播放器">✕</button>
+      </div>
+      <!-- 底部控制区（Windows 媒体播放器风格） -->
+      <div class="player-controls" id="playerControls">
+        <div class="player-progress">
+          <span class="player-time" id="playerTimeCur">0:00:00</span>
+          <input type="range" id="playerSeek" min="0" max="100" value="0" step="0.1" title="播放进度">
+          <span class="player-time" id="playerTimeDur">0:00:00</span>
+        </div>
+        <div class="player-bar">
+          <div class="player-bar-left">
+            <span class="player-nowtitle" id="playerTitle"></span>
+          </div>
+          <div class="player-bar-center">
+            <button class="pbtn-round pbtn-ep" id="playerPrev" title="上一集（PageUp）">⏮</button>
+            <button class="pbtn-round" id="playerBack5" title="后退 5 秒">↺</button>
+            <button class="pbtn-round pbtn-play" id="playerToggle" title="播放/暂停（空格）">▶</button>
+            <button class="pbtn-round" id="playerFwd5" title="前进 5 秒">↻</button>
+            <button class="pbtn-round pbtn-ep" id="playerNext" title="下一集（PageDown）">⏭</button>
+          </div>
+          <div class="player-bar-right">
+            <button class="pbtn-round" id="playerSub" title="显示/隐藏字幕（S）">字</button>
+            <button class="pbtn-round" id="playerShot" title="截取当前画面加入详情图集">▣</button>
+            <div class="player-gif">
+              <button class="pbtn-round" id="playerGif" title="从当前位置制作 GIF 加入详情图集">GIF</button>
+              <div class="player-gif-menu hidden" id="playerGifMenu">
+                <div class="pgm-title">截取时长</div>
+                <button class="pgm-item" data-dur="3">3 秒</button>
+                <button class="pgm-item" data-dur="5">5 秒</button>
+                <button class="pgm-item" data-dur="8">8 秒</button>
+                <button class="pgm-item" data-dur="10">10 秒</button>
+              </div>
+            </div>
+            <div class="player-vol-wrap" title="音量">
+              <button class="pbtn-round" id="playerMute" title="静音/取消">🔊</button>
+              <input type="range" class="player-vol" id="playerVol" min="0" max="1" value="1" step="0.05" title="音量">
+            </div>
+            <button class="pbtn-round" id="playerFull" title="全屏">⛶</button>
+          </div>
+        </div>
+      </div>
+      <div class="player-toast hidden" id="playerToast"></div>
+    </div>
+    <!-- 非 mp4 兜底：外部播放器 + 时间点输入 -->
+    <div class="player-fallback hidden" id="playerFallback">
+      <h2>外部播放器模式</h2>
+      <p class="pf-desc">这个视频的格式浏览器无法直接播放（mkv / wmv / avi / H.265 等），已用外部播放器打开。截帧/GIF 需要指定时间点：</p>
+      <div class="pf-row">
+        <label>时间点（秒 或 00:01:23）</label>
+        <input type="text" id="pfTime" placeholder="例如 65 或 00:01:05" value="0">
+      </div>
+      <div class="pf-row">
+        <label>GIF 时长</label>
+        <select id="pfDur"><option>3</option><option selected>5</option><option>8</option><option>10</option></select>
+      </div>
+      <div class="pf-actions">
+        <button class="btn primary" id="pfShot">📷 截图加入详情</button>
+        <button class="btn" id="pfGif">GIF 加入详情</button>
+        <button class="btn" id="pfClose">关闭</button>
+      </div>
+      <div class="pf-hint" id="pfHint"></div>
     </div>
   </div>
 
@@ -254,6 +375,26 @@
 
   <!-- 卡片右键菜单（与主题保持一致） -->
   <div class="ctx-menu hidden" id="ctxMenu"></div>
+
+  <!-- 检查更新：版本信息 / 下载进度 / 引导代理 / 手动下载 -->
+  <div class="modal hidden" id="updateModal">
+    <div class="modal-card update-card">
+      <button class="modal-close" data-close="updateModal">✕</button>
+      <h2 id="updateTitle">检查更新</h2>
+      <div id="updateBody"></div>
+    </div>
+  </div>
+
+  <!-- 启动时静默检查到新版本的非模态提示 -->
+  <div class="update-toast hidden" id="updateToast">
+    <div class="ut-icon">⬆</div>
+    <div class="ut-main">
+      <div class="ut-title" id="updateToastTitle">发现新版本</div>
+      <div class="ut-sub" id="updateToastSub"></div>
+    </div>
+    <button class="btn primary" id="btnUpdateToastGo">查看更新</button>
+    <button class="ut-close" id="btnUpdateToastClose" title="暂不更新">✕</button>
+  </div>
 
   <div id="toast" class="hidden"></div>
   <script src="app.js"></script>
